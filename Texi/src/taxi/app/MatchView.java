@@ -23,9 +23,11 @@ public class MatchView {
         private final int fareShare;       // 이 사람이 낼 금액 (원)
         private final boolean me;          // 로그인한 본인인지
         private final boolean accepted;    // 매칭 제안을 수락했는지
+        private final double avgRating;    // 평균 평점 (평점이 없으면 0.0)
+        private final int ratingCount;     // 받은 평점 개수
 
         Rider(long memberId, String nickname, String originName, int pickupOrder,
-              int fareShare, boolean me, boolean accepted) {
+              int fareShare, boolean me, boolean accepted, double avgRating, int ratingCount) {
             this.memberId = memberId;
             this.nickname = nickname;
             this.originName = originName;
@@ -33,6 +35,8 @@ public class MatchView {
             this.fareShare = fareShare;
             this.me = me;
             this.accepted = accepted;
+            this.avgRating = avgRating;
+            this.ratingCount = ratingCount;
         }
 
         public long getMemberId() { return memberId; }
@@ -42,6 +46,13 @@ public class MatchView {
         public int getFareShare() { return fareShare; }
         public boolean isMe() { return me; }
         public boolean isAccepted() { return accepted; }
+        public double getAvgRating() { return avgRating; }
+        public int getRatingCount() { return ratingCount; }
+
+        /** 화면 표시용 평점 문구. 예) "★4.8 (5)" / 평점이 없으면 "신규" */
+        public String getRatingText() {
+            return ratingCount == 0 ? "신규" : String.format("★%.1f (%d)", avgRating, ratingCount);
+        }
     }
 
     private final long matchId;

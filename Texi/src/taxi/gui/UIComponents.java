@@ -30,11 +30,27 @@ public class UIComponents {
             setPreferredSize(new Dimension(340, 48));
         }
 
+        /**
+         * 버튼 색을 나중에 바꿀 수 있게 한다. (예: 회색 "매칭 취소하기" → 파란 "수락하고 탑승하기")
+         * 원래는 생성할 때 받은 색으로만 칠해서 setBackground() 를 불러도 색이 안 바뀌었다.
+         */
+        @Override
+        public void setBackground(Color bg) {
+            super.setBackground(bg);
+            this.bgColor = bg;
+            repaint();
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(getModel().isPressed() ? bgColor.darker() : bgColor);
+            Color fill = getModel().isPressed() ? bgColor.darker() : bgColor;
+            if (!isEnabled()) {
+                // 작업 중(비활성)일 때는 조금 흐리게 → 사용자가 "처리 중" 임을 알 수 있다
+                fill = new Color(fill.getRed(), fill.getGreen(), fill.getBlue(), 120);
+            }
+            g2.setColor(fill);
             g2.fill(new RoundRectangle2D.Float(0, 0, getWidth(), getHeight(), 16, 16));
             g2.dispose();
             super.paintComponent(g);

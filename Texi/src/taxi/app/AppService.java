@@ -193,6 +193,33 @@ public class AppService {
     }
 
     /**
+     * 혼자 탈 때의 예상 택시 요금 (호출 화면에 미리 보여 주는 용도, DB 를 쓰지 않음).
+     * 계산식은 알고리즘(ScoreBasedMatcher)과 같다: 직선거리 × 1.25(도로 보정) → 기본요금 4,800원 + 거리 요금
+     */
+    public int estimateSoloFare(String originName, String destName) throws AppException {
+        PlaceDirectory.Place origin = findPlace(originName, "출발지");
+        PlaceDirectory.Place dest = findPlace(destName, "도착지");
+        double km = matcher.calculateDistanceKm(toLatLng(origin), toLatLng(dest));
+        return matcher.estimateTaxiFare(km);
+    }
+
+    /**
+     * 호출 취소 (아직 매칭되지 않은 대기 중 요청만).
+     * 매칭 화면에서 "매칭 취소하기" 를 눌렀을 때 쓴다.
+     */
+    public void cancelRequest() throws AppException {
+        long requestId = requireRequest();
+        try {
+            if (!requestDAO.cancel(requestId)) {
+                throw new AppException("이미 매칭되었거나 끝난 요청은 취소할 수 없습니다.");
+            }
+            session.clearRide();
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    /**
      * 매칭 후보 미리보기 (점수 높은 순).
      * "평점이 매칭 점수에 반영되는지" 를 보여 주는 용도. 실제 매칭은 findMatch() 가 한다.
      */
@@ -576,7 +603,8 @@ public class AppService {
             riders.add(new MatchView.Rider(
                     mm.getMemberId(), m.getNickname(), r.getOriginName(), mm.getPickupOrder(), mm.getFareShare(),
                     session.isLoggedIn() && mm.getMemberId() == session.getMemberId(),
-                    mm.getResponse() == MatchMember.Response.ACCEPTED));
+                    mm.getResponse() == MatchMember.Response.ACCEPTED,
+                    m.getAvgRating(), m.getRatingCount()));
         }
         return new MatchView(matchId, match.getStatus(), destination,
                 match.getTotalFare() == null ? 0 : match.getTotalFare(),

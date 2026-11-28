@@ -3,6 +3,9 @@ package taxi.gui;
 import javax.swing.*;
 import java.awt.*;
 
+import java.util.HashMap;
+import java.util.Map;
+
 import taxi.app.AppService;
 import taxi.model.Member;
 
@@ -20,6 +23,7 @@ public class TaxiSharePrototype extends JFrame {
     private CardLayout cardLayout;
     private JPanel mainContainer;
     private HomePanel homePanel;
+    private final Map<String, Component> screens = new HashMap<>();   // 화면 이름 -> 화면 (onShow 호출용)
 
     // 경로 및 요금 상태값
     private String currentOrigin = "선문대학교";
@@ -47,18 +51,18 @@ public class TaxiSharePrototype extends JFrame {
         mainContainer = new JPanel(cardLayout);
         homePanel = new HomePanel(this);
 
-        mainContainer.add(new LoginPanel(this), "LOGIN");
+        addScreen(new LoginPanel(this), "LOGIN");
         // 회원가입 화면은 입력칸이 많아 창보다 길어서, 세로 스크롤이 되게 감싼다
         JScrollPane signupScroll = new JScrollPane(new SignupPanel(this),
                 ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         signupScroll.setBorder(null);
         signupScroll.getVerticalScrollBar().setUnitIncrement(16);   // 마우스 휠 한 번에 조금 더 많이 내려가게
-        mainContainer.add(signupScroll, "SIGNUP");
-        mainContainer.add(homePanel, "HOME");
-        mainContainer.add(new CallTaxiPanel(this), "CALL");
-        mainContainer.add(new MatchingResultPanel(this), "MATCHING");
-        mainContainer.add(new PaymentCompletePanel(this), "PAYMENT");
-        mainContainer.add(new ProfilePanel(this), "PROFILE");
+        addScreen(signupScroll, "SIGNUP");
+        addScreen(homePanel, "HOME");
+        addScreen(new CallTaxiPanel(this), "CALL");
+        addScreen(new MatchingResultPanel(this), "MATCHING");
+        addScreen(new PaymentCompletePanel(this), "PAYMENT");
+        addScreen(new ProfilePanel(this), "PROFILE");
 
         add(mainContainer);
         cardLayout.show(mainContainer, "LOGIN");
@@ -143,8 +147,21 @@ public class TaxiSharePrototype extends JFrame {
         }
     }
 
+    private void addScreen(Component screen, String name) {
+        mainContainer.add(screen, name);
+        screens.put(name, screen);
+    }
+
+    /** 화면 전환. 그 화면이 ScreenListener 를 구현했으면 onShow() 도 불러서 최신 내용으로 채우게 한다. */
     public void showScreen(String screenName) {
         cardLayout.show(mainContainer, screenName);
+        Component screen = screens.get(screenName);
+        if (screen instanceof JScrollPane) {   // 스크롤로 감싼 화면이면 안쪽 화면을 꺼낸다
+            screen = ((JScrollPane) screen).getViewport().getView();
+        }
+        if (screen instanceof ScreenListener) {
+            ((ScreenListener) screen).onShow();
+        }
     }
 
     public void setTripInfo(String origin, String dest, int fare) {

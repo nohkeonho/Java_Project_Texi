@@ -8,10 +8,27 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.GeneralPath;
 import java.util.function.Consumer;
 
-public class CallTaxiPanel extends JPanel {
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+
+import taxi.app.AppException;
+import taxi.app.AppService;
+
+/**
+ * 택시(합승) 호출 화면.
+ * [통합 4단계]
+ *   - 예상 요금: 고정 12,000원 대신 알고리즘의 거리·요금 계산(AppService.estimateSoloFare)을 쓴다.
+ *   - 탑승 인원: 서버 B 규칙상 한 요청은 1~3명 (합승 상대가 최소 1명은 타야 하므로 4인 버튼은 비활성화)
+ *   - 호출 버튼: AppService.requestRide() 로 DB 에 요청을 저장한 뒤 매칭 화면으로 이동한다.
+ */
+public class CallTaxiPanel extends JPanel implements ScreenListener {
     private static final String DEFAULT_ORIGIN = "선문대학교";
     private static final String DEFAULT_DEST = "천안터미널";
-    private static final int BASE_FARE = 12000;
+    private static final int MAX_PAX = 3;   // 서버 B 의 RideRequest.MAX_PASSENGERS 와 같음
+
+    private final TaxiSharePrototype mainFrameRef;
+    private final AppService app = AppService.getInstance();
+    private JLabel originalPriceLabel;      // 혼자 탈 때 요금 (취소선)
 
     private int selectedPax = 0;
     private JLabel priceLabel;
@@ -24,6 +41,7 @@ public class CallTaxiPanel extends JPanel {
     private Consumer<String[]> onRouteChangedCallback;
 
     public CallTaxiPanel(TaxiSharePrototype mainFrame) {
+        this.mainFrameRef = mainFrame;
         setLayout(new BorderLayout());
         setBackground(TaxiSharePrototype.BG_WHITE);
 
@@ -85,6 +103,15 @@ public class CallTaxiPanel extends JPanel {
         destField = new JTextField(DEFAULT_DEST, 8);
         destField.setFont(new Font("맑은 고딕", Font.BOLD, 13));
         destField.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
+
+        // 출발지·도착지를 바꾸면 예상 요금을 다시 계산
+        DocumentListener routeChanged = new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { recalculateFareIfSelected(); }
+            @Override public void removeUpdate(DocumentEvent e) { recalculateFareIfSelected(); }
+            @Override public void changedUpdate(DocumentEvent e) { recalculateFareIfSelected(); }
+        };
+        originField.getDocument().addDocumentListener(routeChanged);
+        destField.getDocument().addDocumentListener(routeChanged);
 
         routeBar.add(originDot);
         routeBar.add(originField);
@@ -159,6 +186,11 @@ public class CallTaxiPanel extends JPanel {
             btn.setBorder(BorderFactory.createLineBorder(TaxiSharePrototype.BORDER_GRAY, 1, true));
 
             btn.addActionListener(e -> updatePaxSelectionWithLoading(count));
+            if (count > MAX_PAX) {
+                // 4명이면 택시가 꽉 차서 합승 상대가 탈 자리가 없다
+                btn.setEnabled(false);
+                btn.setToolTipText("합승 상대가 탈 자리가 있어야 해서 최대 " + MAX_PAX + "명까지 호출할 수 있어요");
+            }
             paxButtons[i] = btn;
             paxGroup.add(btn);
             paxGrid.add(btn);
@@ -184,11 +216,11 @@ public class CallTaxiPanel extends JPanel {
         bottomSheet.add(fareHeader);
         bottomSheet.add(Box.createVerticalStrut(4));
 
-        JLabel originalPrice = new JLabel("<html><strike>12,000원</strike></html>");
-        originalPrice.setFont(new Font("맑은 고딕", Font.PLAIN, 14));
-        originalPrice.setForeground(TaxiSharePrototype.TEXT_GRAY);
-        originalPrice.setAlignmentX(Component.LEFT_ALIGNMENT);
-        bottomSheet.add(originalPrice);
+        originalPriceLabel = new JLabel(" ");
+        originalPriceLabel.setFont(new Font("맑은 고딕", Font.PLAIN, 14));
+        originalPriceLabel.setForeground(TaxiSharePrototype.TEXT_GRAY);
+        originalPriceLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        bottomSheet.add(originalPriceLabel);
 
         JPanel finalPriceRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         finalPriceRow.setOpaque(false);
@@ -243,11 +275,16 @@ public class CallTaxiPanel extends JPanel {
                 return;
             }
 
-            int currentFare = FeeCalculator.calculateStaticFare(selectedPax);
-            mainFrame.setTripInfo(origin, dest, currentFare);
-
-            mainFrame.showScreen("MATCHING");
-            resetCallForm();
+            int pax = selectedPax;
+            int estimate = estimateSharedFare(origin, dest, pax);
+            // DB 에 요청 저장 (정지 회원·위치 미동의·같은 시간대 중복 요청은 여기서 막히고 안내창이 뜬다)
+            BackgroundTask.run(this, callBtn,
+                    () -> app.requestRide(origin, dest, pax),
+                    requestId -> {
+                        mainFrame.setTripInfo(origin, dest, estimate);
+                        mainFrame.showScreen("MATCHING");
+                        resetCallForm();
+                    });
         });
         bottomSheet.add(callBtn);
 
@@ -302,11 +339,45 @@ public class CallTaxiPanel extends JPanel {
 
     private void recalculateFareIfSelected() {
         if (!isLoading && selectedPax > 0 && priceLabel != null && saveInfoLabel != null) {
-            int perPersonFare = FeeCalculator.calculateStaticFare(selectedPax);
-            int savedAmount = BASE_FARE - perPersonFare;
-            priceLabel.setText(String.format("%,d", perPersonFare));
-            saveInfoLabel.setText(selectedPax + "인 매칭 기준 · " + String.format("%,d", savedAmount) + "원 절약");
+            updateFareLabels(selectedPax);
         }
+    }
+
+    /**
+     * 예상 요금 표시.
+     *   - 취소선 금액 : 우리 일행끼리만 탈 때 요금 (알고리즘의 요금 계산식)
+     *   - 빨간 금액   : 동승자 1명과 나눠 낼 때 우리 일행 몫 (인원 비례) - 실제 금액은 매칭 결과에서 확정된다
+     */
+    private void updateFareLabels(int pax) {
+        try {
+            int soloFare = app.estimateSoloFare(getOriginText(), getDestinationText());
+            int shared = estimateSharedFare(getOriginText(), getDestinationText(), pax);
+            originalPriceLabel.setText("<html><strike>" + String.format("%,d", soloFare) + "원</strike></html>");
+            priceLabel.setText(String.format("%,d", shared));
+            saveInfoLabel.setText("동승자 1명과 합승 시 예상 · " + String.format("%,d", soloFare - shared) + "원 절약");
+        } catch (AppException e) {
+            // 목록에 없는 장소를 입력한 경우
+            originalPriceLabel.setText(" ");
+            priceLabel.setText("-");
+            saveInfoLabel.setText("등록된 장소를 입력해 주세요 (예: 선문대학교, 천안터미널, 천안역)");
+        }
+    }
+
+    /** 동승자 1명(1인)과 합승할 때 우리 일행(pax 명)이 낼 예상 금액. 10원 단위 반올림. 장소를 모르면 0 */
+    private int estimateSharedFare(String origin, String dest, int pax) {
+        try {
+            int soloFare = app.estimateSoloFare(origin, dest);
+            double myShare = (double) pax / (pax + 1);
+            return (int) (Math.round(soloFare * myShare / 10.0) * 10);
+        } catch (AppException e) {
+            return 0;
+        }
+    }
+
+    /** 화면이 열릴 때마다: 홈 화면에서 고른 경로(자주 찾는 경로)가 있으면 채워 넣는다 */
+    @Override
+    public void onShow() {
+        setRoute(mainFrameRef.getCurrentOrigin(), mainFrameRef.getCurrentDestination());
     }
 
     private void updatePaxSelectionWithLoading(int count) {
@@ -326,12 +397,8 @@ public class CallTaxiPanel extends JPanel {
                 paxButtons[i].repaint();
             }
 
-            int perPersonFare = FeeCalculator.calculateStaticFare(count);
-            int savedAmount = BASE_FARE - perPersonFare;
-
-            priceLabel.setText(String.format("%,d", perPersonFare));
-            saveInfoLabel.setText(count + "인 매칭 기준 · " + String.format("%,d", savedAmount) + "원 절약");
             isLoading = false;
+            updateFareLabels(count);
         });
         loadingTimer.setRepeats(false);
         loadingTimer.start();
@@ -351,6 +418,7 @@ public class CallTaxiPanel extends JPanel {
         if (originField != null) originField.setText(DEFAULT_ORIGIN);
         if (destField != null) destField.setText(DEFAULT_DEST);
         if (priceLabel != null) priceLabel.setText("-");
+        if (originalPriceLabel != null) originalPriceLabel.setText(" ");
         if (saveInfoLabel != null) saveInfoLabel.setText("탑승 인원을 선택해주세요");
     }
 
