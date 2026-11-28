@@ -66,10 +66,22 @@ public class AppServiceTest {
 
         match = app.acceptMatch();
         check("내가 수락하면 탑승중", match.getStatus() == RideMatch.Status.CONFIRMED);
+        try {
+            app.getRideReceipt();
+            check("하차 전에는 영수증 거절", false);
+        } catch (AppException e) {
+            check("하차 전에는 영수증 거절 (" + e.getMessage() + ")", true);
+        }
 
         match = app.completeRide();
         check("완료 처리, 내 결제 금액 " + match.getMyFare() + "원", match.getStatus() == RideMatch.Status.COMPLETED
                 && match.getMyFare() > 0);
+
+        RideReceipt receipt = app.getRideReceipt();
+        System.out.println("  " + receipt);
+        check("영수증 내 몫 = 매칭 분담금", receipt.getMyFare() == match.getMyFare());
+        check("영수증: 혼자 탈 때보다 절약", receipt.getSavedAmount() > 0
+                && receipt.getSavedAmount() == receipt.getSoloFare() - receipt.getMyFare());
 
         MatchView.Rider partner = match.getPartners().get(0);
         check(partner.getNickname() + " 에게 평점 5점", app.rate(partner.getMemberId(), 5));

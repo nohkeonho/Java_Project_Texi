@@ -6,11 +6,33 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
-public class PaymentCompletePanel extends JPanel {
+import taxi.app.AppService;
+import taxi.app.RideReceipt;
+
+/**
+ * 결제 완료 화면 (5단계에서 실제 데이터 연동)
+ *
+ * 화면이 보일 때마다(onShow) AppService.getRideReceipt() 로
+ * "방금 끝난 합승" 의 요금 정보를 DB 에서 읽어 와 영수증 카드에 채운다.
+ *  - 내 결제 금액   : 매칭할 때 알고리즘이 계산해 DB 에 저장한 분담 금액
+ *  - 혼자 탔다면    : 내 출발지 → 목적지를 같은 요금 공식으로 계산한 값
+ *  - 아낀 금액      : 혼자 요금 - 내 결제 금액
+ *
+ * 별점·신고는 아직 화면만 있고, 실제 저장은 6단계에서 연동한다.
+ */
+public class PaymentCompletePanel extends JPanel implements ScreenListener {
+    private final AppService app = AppService.getInstance();
+
     private int currentRating = 0; // 기본 별점 0점 고정
     private JLabel[] stars = new JLabel[5];
     private JLabel summaryLabel;
     private TaxiSharePrototype mainFrameRef;
+
+    // 영수증 카드의 값 라벨들 (onShow 에서 채운다)
+    private JLabel totalFareValue;
+    private JLabel soloFareValue;
+    private JLabel myFareValue;
+    private JLabel savedLabel;
 
     public PaymentCompletePanel(TaxiSharePrototype mainFrame) {
         this.mainFrameRef = mainFrame;
@@ -50,7 +72,10 @@ public class PaymentCompletePanel extends JPanel {
         summaryLabel = UIComponents.createLabel("", 13, Font.PLAIN, TaxiSharePrototype.TEXT_GRAY);
         summaryLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
         add(summaryLabel);
-        add(Box.createVerticalStrut(42));
+        add(Box.createVerticalStrut(18));
+
+        add(createReceiptCard());
+        add(Box.createVerticalStrut(26));
 
         JLabel question = UIComponents.createLabel("이번 동승은 어떠셨나요?", 15, Font.BOLD, TaxiSharePrototype.TEXT_DARK);
         question.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -162,22 +187,106 @@ public class PaymentCompletePanel extends JPanel {
 
         UIComponents.RoundedButton doneBtn = new UIComponents.RoundedButton("완료", TaxiSharePrototype.PRIMARY_BLUE, Color.WHITE);
         doneBtn.addActionListener(e -> {
-            JOptionPane.showMessageDialog(this, "이용해 주셔서 감사합니다! (" + currentRating + "점 평가 완료)");
-            setRating(0);
-            mainFrame.showScreen("HOME");
+            // TODO(6단계): 고른 별점을 app.rate(...) 로 동승자들에게 저장
+            JOptionPane.showMessageDialog(this, "이용해 주셔서 감사합니다!");
+            goHome();
         });
         add(doneBtn);
     }
 
+    /**
+     * 화면이 보일 때마다 호출된다. (TaxiSharePrototype.showScreen 이 불러 줌)
+     * 예전 addNotify() 는 프로그램 시작 때 한 번만 불려서 두 번째 합승부터는 금액이 안 바뀌었다.
+     */
     @Override
-    public void addNotify() {
-        super.addNotify();
-        if (mainFrameRef != null) {
-            String origin = mainFrameRef.getCurrentOrigin();
-            String dest = mainFrameRef.getCurrentDestination();
-            int fare = mainFrameRef.getCurrentPaidFare();
-            summaryLabel.setText(String.format("%,d원 · %s → %s", fare, origin, dest));
+    public void onShow() {
+        setRating(0);
+        // DB 를 읽는 동안 화면이 비어 보이지 않게, 하차 직전에 받아 둔 값으로 먼저 채운다
+        summaryLabel.setText(String.format("%,d원 · %s → %s", mainFrameRef.getCurrentPaidFare(),
+                mainFrameRef.getCurrentOrigin(), mainFrameRef.getCurrentDestination()));
+        setReceiptLoading();
+
+        // DB 작업은 BackgroundTask 로 (화면이 멈추지 않게). 실패하면 안내창을 띄우고 카드는 "-" 로 둔다.
+        BackgroundTask.run(this, null, app::getRideReceipt, this::showReceipt, this::setReceiptUnavailable);
+    }
+
+    /** 영수증 값으로 화면 채우기 */
+    private void showReceipt(RideReceipt r) {
+        summaryLabel.setText(String.format("%,d원 · %s → %s",
+                r.getMyFare(), r.getOriginName(), r.getDestinationName()));
+        totalFareValue.setText(String.format("%,d원 (%d명 · %.1fkm)",
+                r.getTotalFare(), r.getRiderCount(), r.getTotalDistanceM() / 1000.0));
+        soloFareValue.setText(String.format("%,d원", r.getSoloFare()));
+        myFareValue.setText(String.format("%,d원", r.getMyFare()));
+        if (r.getSavedAmount() > 0) {
+            savedLabel.setText(String.format("혼자 탈 때보다 %,d원 (%d%%) 아꼈어요!",
+                    r.getSavedAmount(), r.getSavedPercent()));
+        } else {
+            savedLabel.setText("이번에는 우회 때문에 절약된 금액이 없어요.");
         }
+    }
+
+    private void setReceiptLoading() {
+        totalFareValue.setText("불러오는 중...");
+        soloFareValue.setText("-");
+        myFareValue.setText("-");
+        savedLabel.setText(" ");
+    }
+
+    private void setReceiptUnavailable() {
+        totalFareValue.setText("-");
+        savedLabel.setText("요금 정보를 불러오지 못했어요.");
+    }
+
+    /**
+     * 영수증 카드: [항목 이름 | 값] 을 한 줄씩 쌓는다.
+     * GridBagLayout 대신 줄마다 BorderLayout(왼쪽=이름, 오른쪽=값)을 써서 단순하게 만들었다.
+     */
+    private JPanel createReceiptCard() {
+        JPanel card = new JPanel();
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBackground(new Color(248, 249, 252));
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(TaxiSharePrototype.BORDER_GRAY, 1, true),
+                new EmptyBorder(12, 16, 12, 16)));
+        card.setMaximumSize(new Dimension(344, 130));
+        card.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        totalFareValue = UIComponents.createLabel("-", 13, Font.PLAIN, TaxiSharePrototype.TEXT_DARK);
+        soloFareValue = UIComponents.createLabel("-", 13, Font.PLAIN, TaxiSharePrototype.TEXT_GRAY);
+        myFareValue = UIComponents.createLabel("-", 15, Font.BOLD, TaxiSharePrototype.PRIMARY_BLUE);
+
+        card.add(createReceiptRow("택시 전체 요금", totalFareValue));
+        card.add(Box.createVerticalStrut(6));
+        card.add(createReceiptRow("혼자 탔다면", soloFareValue));
+        card.add(Box.createVerticalStrut(6));
+        card.add(createReceiptRow("내 결제 금액", myFareValue));
+        card.add(Box.createVerticalStrut(8));
+
+        savedLabel = UIComponents.createLabel(" ", 12, Font.BOLD, TaxiSharePrototype.DISCOUNT_RED);
+        JPanel savedRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        savedRow.setOpaque(false);
+        savedRow.add(savedLabel);
+        card.add(savedRow);
+        return card;
+    }
+
+    private JPanel createReceiptRow(String name, JLabel valueLabel) {
+        JPanel row = new JPanel(new BorderLayout());
+        row.setOpaque(false);
+        row.add(UIComponents.createLabel(name, 13, Font.PLAIN, TaxiSharePrototype.TEXT_GRAY), BorderLayout.WEST);
+        row.add(valueLabel, BorderLayout.EAST);
+        return row;
+    }
+
+    /**
+     * 홈으로 돌아가기. app.finishRide() 로 "진행 중인 합승" 정보를 비워야
+     * 다음 호출 때 지난 매칭이 섞이지 않는다.
+     */
+    private void goHome() {
+        setRating(0);
+        app.finishRide();
+        mainFrameRef.showScreen("HOME");
     }
     
     private void openReportDialog() {
@@ -197,9 +306,6 @@ public class PaymentCompletePanel extends JPanel {
         root.add(titleLbl);
         root.add(Box.createVerticalStrut(6));
 
-        String tripInfo = (mainFrameRef != null)
-                ? mainFrameRef.getCurrentOrigin() + " → " + mainFrameRef.getCurrentDestination()
-                : "동승 내역";
         JLabel subLbl = UIComponents.createLabel("접수된 내용은 운영팀에 전달됩니다.", 11, Font.PLAIN, TaxiSharePrototype.TEXT_GRAY);
         subLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
         root.add(subLbl);
@@ -280,11 +386,8 @@ public class PaymentCompletePanel extends JPanel {
                     "접수 완료",
                     JOptionPane.INFORMATION_MESSAGE);
             dialog.dispose();
-            
-            setRating(0);
-            if (mainFrameRef != null) {
-                mainFrameRef.showScreen("HOME");
-            }
+            // TODO(6단계): app.report(...) 로 실제 신고 저장
+            goHome();
         });
 
         btnRow.add(cancelBtn);

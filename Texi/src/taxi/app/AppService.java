@@ -355,6 +355,35 @@ public class AppService {
         }
     }
 
+    /**
+     * 결제 완료 화면용 영수증. 하차(완료)된 합승에서만 만들 수 있다.
+     * "혼자 탔다면" 요금은 내 출발지 → 목적지를 알고리즘 요금 공식으로 다시 계산한 값이다.
+     */
+    public RideReceipt getRideReceipt() throws AppException {
+        Long matchId = requireMatch();
+        try {
+            MatchView match = loadMatchView(matchId);
+            if (match.getStatus() != RideMatch.Status.COMPLETED) {
+                throw new AppException("아직 하차가 끝나지 않은 합승입니다.");
+            }
+            MatchView.Rider me = null;
+            for (MatchView.Rider r : match.getRiders()) {
+                if (r.isMe()) {
+                    me = r;
+                    break;
+                }
+            }
+            if (me == null) {
+                throw new AppException("이 합승의 탑승자가 아닙니다.");
+            }
+            int soloFare = estimateSoloFare(me.getOriginName(), match.getDestinationName());
+            return new RideReceipt(me.getOriginName(), match.getDestinationName(), me.getFareShare(),
+                    match.getTotalFare(), soloFare, match.getRiders().size(), match.getTotalDistanceM());
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
     // =================================================================
     // 3. 평점 · 신고 (완료된 합승에서만)
     // =================================================================
