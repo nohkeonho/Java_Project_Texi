@@ -39,3 +39,6 @@ out/
 ### Texi (Eclipse 프로젝트) ###
 # DB 비밀번호가 들어 있으므로 절대 커밋하지 않는다
 Texi/db.properties
+# 카카오 REST API 키가 들어 있으므로 절대 커밋하지 않는다 (예시 파일 map.properties.example 만 올린다)
+Texi/map.properties
+Texi/map_test.png

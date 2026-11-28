@@ -42,12 +42,14 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
     private int retryCount = 0;
     private boolean searching = false;                // findMatch 가 실행 중인지 (중복 실행 방지)
 
+    private MatchingMapCanvas mapCanvas;   // [7단계] 매칭되면 탑승 위치·목적지가 찍힌 카카오 지도를 보여 준다
+
     public MatchingResultPanel(TaxiSharePrototype mainFrame) {
         this.mainFrameRef = mainFrame;
         setLayout(new BorderLayout());
         setBackground(TaxiSharePrototype.BG_WHITE);
 
-        MatchingMapCanvas mapCanvas = new MatchingMapCanvas();
+        mapCanvas = new MatchingMapCanvas();
         mapCanvas.setLayout(null);
         add(mapCanvas, BorderLayout.CENTER);
 
@@ -226,6 +228,7 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
 
     private void showSearching() {
         stopRetryTimer();
+        mapCanvas.clearMap();   // 찾는 동안은 레이더 그림
         state = State.SEARCHING;
         statusTitleLabel.setText("주변 이웃을 찾는 중입니다...");
         statusDescLabel.setText("같은 방향으로 가는 동승자를 매칭하고 있어요");
@@ -239,6 +242,7 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
 
     private void showFailed() {
         stopRetryTimer();
+        mapCanvas.clearMap();
         state = State.FAILED;
         statusTitleLabel.setText("지금은 같이 탈 이웃이 없어요");
         statusDescLabel.setText("잠시 뒤 다시 찾거나, 출발 시간·경로를 바꿔 다시 호출해 보세요.");
@@ -251,6 +255,12 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
     /** 매칭 결과(MatchView)의 상태에 맞게 화면을 채운다 */
     private void showMatch(MatchView match) {
         stopRetryTimer();
+        // 탑승 순서대로 타는 곳 + 목적지를 지도에 찍는다 (지도 API 를 못 쓰면 그림 지도 그대로)
+        // 같은 매칭을 다시 그릴 때(수락 → 탑승중)는 MapService 캐시에서 바로 나온다
+        if (!mapCanvas.hasMapImage()) {
+            Dimension size = mapCanvas.mapRequestSize(400, 360);
+            mapCanvas.requestMap(() -> app.loadMatchMap(match, size.width, size.height));
+        }
         int partnerCount = match.getPartners().size();
 
         // 동승자 목록: "1. 이예빈 ★4.8 (5)" 처럼 탑승 순서·평점과 함께
@@ -327,12 +337,10 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
         repaint();
     }
 
-    static class MatchingMapCanvas extends JPanel {
+    /** 매칭 화면 지도: 카카오 지도 이미지가 없을 때(찾는 중, API 미연결)는 레이더 그림을 그린다. */
+    static class MatchingMapCanvas extends MapCanvas {
         @Override
-        protected void paintComponent(Graphics g) {
-            super.paintComponent(g);
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        protected void paintFallback(Graphics2D g2) {
 
             g2.setColor(new Color(242, 240, 232));
             g2.fillRect(0, 0, getWidth(), getHeight());
@@ -357,7 +365,6 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
             g2.setStroke(new BasicStroke(3f));
             g2.drawOval(192, 212, 16, 16);
 
-            g2.dispose();
         }
     }
 }

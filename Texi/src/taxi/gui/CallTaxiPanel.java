@@ -6,12 +6,12 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.GeneralPath;
+import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
-import taxi.app.AppException;
 import taxi.app.AppService;
 
 /**
@@ -40,12 +40,18 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
     private boolean isLoading = false;
     private Consumer<String[]> onRouteChangedCallback;
 
+    // [7단계] 지도 API 연동
+    private SampleMapCanvas mapCanvas;
+    private Timer routeChangeTimer;    // 입력이 멈추고 0.5초 뒤에 한 번만 지도·요금을 다시 구한다
+    private int fareRequestSeq = 0;    // 요금 요청 번호 (늦게 도착한 옛날 결과는 버리기 위해)
+    private int lastSharedFare = 0;    // 마지막으로 계산한 "합승 시 예상 금액" (호출할 때 다음 화면에 넘김)
+
     public CallTaxiPanel(TaxiSharePrototype mainFrame) {
         this.mainFrameRef = mainFrame;
         setLayout(new BorderLayout());
         setBackground(TaxiSharePrototype.BG_WHITE);
 
-        SampleMapCanvas mapCanvas = new SampleMapCanvas();
+        mapCanvas = new SampleMapCanvas();
         mapCanvas.setLayout(null);
 
         // 뒤로 가기 아이콘 버튼
@@ -104,11 +110,15 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         destField.setFont(new Font("맑은 고딕", Font.BOLD, 13));
         destField.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
 
-        // 출발지·도착지를 바꾸면 예상 요금을 다시 계산
+        // 출발지·도착지를 바꾸면 지도와 예상 요금을 다시 구한다.
+        // 글자를 칠 때마다 지도 API 를 부르면 사용량이 금방 바닥나므로,
+        // 타이머를 다시 시작(restart)해서 "입력이 0.5초 멈췄을 때" 한 번만 부른다. (디바운스)
+        routeChangeTimer = new Timer(500, e -> refreshRoute());
+        routeChangeTimer.setRepeats(false);
         DocumentListener routeChanged = new DocumentListener() {
-            @Override public void insertUpdate(DocumentEvent e) { recalculateFareIfSelected(); }
-            @Override public void removeUpdate(DocumentEvent e) { recalculateFareIfSelected(); }
-            @Override public void changedUpdate(DocumentEvent e) { recalculateFareIfSelected(); }
+            @Override public void insertUpdate(DocumentEvent e) { routeChangeTimer.restart(); }
+            @Override public void removeUpdate(DocumentEvent e) { routeChangeTimer.restart(); }
+            @Override public void changedUpdate(DocumentEvent e) { routeChangeTimer.restart(); }
         };
         originField.getDocument().addDocumentListener(routeChanged);
         destField.getDocument().addDocumentListener(routeChanged);
@@ -120,13 +130,15 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         routeBar.add(destField);
         mapCanvas.add(routeBar);
 
-        JLabel apiTag = new JLabel("지도 API 검색 영역", SwingConstants.CENTER);
+        // 실제 지도가 안 나올 때(키 없음·인터넷 끊김)만 보이는 안내 표시
+        JLabel apiTag = new JLabel("예시 지도 (지도 API 미연결)", SwingConstants.CENTER);
         apiTag.setFont(new Font("맑은 고딕", Font.PLAIN, 11));
         apiTag.setForeground(TaxiSharePrototype.TEXT_GRAY);
         apiTag.setOpaque(true);
         apiTag.setBackground(new Color(255, 255, 255, 220));
-        apiTag.setBounds(18, 360, 135, 24);
+        apiTag.setBounds(18, 360, 160, 24);
         mapCanvas.add(apiTag);
+        mapCanvas.statusTag = apiTag;
 
         add(mapCanvas, BorderLayout.CENTER);
 
@@ -276,7 +288,7 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
             }
 
             int pax = selectedPax;
-            int estimate = estimateSharedFare(origin, dest, pax);
+            int estimate = lastSharedFare;   // 화면에 보이던 예상 금액 (다시 API 를 부르지 않는다)
             // DB 에 요청 저장 (정지 회원·위치 미동의·같은 시간대 중복 요청은 여기서 막히고 안내창이 뜬다)
             BackgroundTask.run(this, callBtn,
                     () -> app.requestRide(origin, dest, pax),
@@ -299,23 +311,34 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         if (dest != null && destField != null) {
             destField.setText(dest.trim());
         }
+        // 코드로 경로를 넣을 때는 기다릴 필요가 없으니 타이머를 멈추고 바로 지도·요금을 구한다
+        routeChangeTimer.stop();
+        refreshRoute();
+    }
+
+    /** 지도 이미지와 예상 요금을 다시 구한다. (경로가 바뀌었을 때) */
+    private void refreshRoute() {
+        String origin = getOriginText();
+        String dest = getDestinationText();
+        if (origin.isEmpty() || dest.isEmpty()) {
+            mapCanvas.clearMap();
+        } else {
+            Dimension size = mapCanvas.mapRequestSize(400, 420);
+            mapCanvas.requestMap(() -> app.loadRouteMap(origin, dest, size.width, size.height));
+        }
         recalculateFareIfSelected();
         notifyRouteChanged();
     }
 
     public void setOriginText(String origin) {
         if (origin != null && originField != null) {
-            originField.setText(origin.trim());
-            recalculateFareIfSelected();
-            notifyRouteChanged();
+            originField.setText(origin.trim());   // DocumentListener 가 지도·요금 갱신을 예약한다
         }
     }
 
     public void setDestinationText(String dest) {
         if (dest != null && destField != null) {
-            destField.setText(dest.trim());
-            recalculateFareIfSelected();
-            notifyRouteChanged();
+            destField.setText(dest.trim());   // DocumentListener 가 지도·요금 갱신을 예약한다
         }
     }
 
@@ -345,33 +368,56 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
 
     /**
      * 예상 요금 표시.
-     *   - 취소선 금액 : 우리 일행끼리만 탈 때 요금 (알고리즘의 요금 계산식)
+     *   - 취소선 금액 : 우리 일행끼리만 탈 때 요금 (지도 API 의 실제 도로 거리 + 알고리즘의 요금 계산식)
      *   - 빨간 금액   : 동승자 1명과 나눠 낼 때 우리 일행 몫 (인원 비례) - 실제 금액은 매칭 결과에서 확정된다
+     *
+     * [7단계] 지도 API 를 부르면 시간이 걸릴 수 있어서 SwingWorker 로 뒤에서 계산한다. (화면이 멈추지 않게)
      */
     private void updateFareLabels(int pax) {
-        try {
-            int soloFare = app.estimateSoloFare(getOriginText(), getDestinationText());
-            int shared = estimateSharedFare(getOriginText(), getDestinationText(), pax);
-            originalPriceLabel.setText("<html><strike>" + String.format("%,d", soloFare) + "원</strike></html>");
-            priceLabel.setText(String.format("%,d", shared));
-            saveInfoLabel.setText("동승자 1명과 합승 시 예상 · " + String.format("%,d", soloFare - shared) + "원 절약");
-        } catch (AppException e) {
-            // 목록에 없는 장소를 입력한 경우
-            originalPriceLabel.setText(" ");
-            priceLabel.setText("-");
-            saveInfoLabel.setText("등록된 장소를 입력해 주세요 (예: 선문대학교, 천안터미널, 천안역)");
-        }
+        final int mySeq = ++fareRequestSeq;
+        final String origin = getOriginText();
+        final String dest = getDestinationText();
+        lastSharedFare = 0;
+        priceLabel.setText("...");
+        saveInfoLabel.setText("요금 산정 및 거리 계산 중...");
+
+        new SwingWorker<Integer, Void>() {
+            @Override
+            protected Integer doInBackground() throws Exception {
+                return app.estimateSoloFare(origin, dest);
+            }
+
+            @Override
+            protected void done() {
+                if (mySeq != fareRequestSeq) {
+                    return;   // 그 사이 경로나 인원이 바뀌었다 → 옛날 결과는 버린다
+                }
+                try {
+                    showFare(get(), pax);
+                } catch (ExecutionException e) {
+                    // 찾을 수 없는 장소를 입력한 경우 (AppException)
+                    originalPriceLabel.setText(" ");
+                    priceLabel.setText("-");
+                    saveInfoLabel.setText("장소를 찾을 수 없어요. 이름을 확인해 주세요 (예: 선문대학교, 천안터미널)");
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
     }
 
-    /** 동승자 1명(1인)과 합승할 때 우리 일행(pax 명)이 낼 예상 금액. 10원 단위 반올림. 장소를 모르면 0 */
-    private int estimateSharedFare(String origin, String dest, int pax) {
-        try {
-            int soloFare = app.estimateSoloFare(origin, dest);
-            double myShare = (double) pax / (pax + 1);
-            return (int) (Math.round(soloFare * myShare / 10.0) * 10);
-        } catch (AppException e) {
-            return 0;
-        }
+    private void showFare(int soloFare, int pax) {
+        int shared = sharedFare(soloFare, pax);
+        lastSharedFare = shared;
+        originalPriceLabel.setText("<html><strike>" + String.format("%,d", soloFare) + "원</strike></html>");
+        priceLabel.setText(String.format("%,d", shared));
+        saveInfoLabel.setText("동승자 1명과 합승 시 예상 · " + String.format("%,d", soloFare - shared) + "원 절약");
+    }
+
+    /** 동승자 1명(1인)과 합승할 때 우리 일행(pax 명)이 낼 예상 금액. 10원 단위 반올림 */
+    private static int sharedFare(int soloFare, int pax) {
+        double myShare = (double) pax / (pax + 1);
+        return (int) (Math.round(soloFare * myShare / 10.0) * 10);
     }
 
     /** 화면이 열릴 때마다: 홈 화면에서 고른 경로(자주 찾는 경로)가 있으면 채워 넣는다 */
@@ -422,12 +468,19 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         if (saveInfoLabel != null) saveInfoLabel.setText("탑승 인원을 선택해주세요");
     }
 
-    static class SampleMapCanvas extends JPanel {
+    /** 호출 화면 지도: 카카오 지도 이미지가 없을 때는 아래의 그림 지도를 그린다. */
+    static class SampleMapCanvas extends MapCanvas {
+        JLabel statusTag;   // "예시 지도" 표시 (실제 지도가 나오면 숨긴다)
+
         @Override
-        protected void paintComponent(Graphics g) {
-            super.paintComponent(g);
-            Graphics2D g2 = (Graphics2D) g.create();
-            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        protected void onMapChanged(boolean realMap) {
+            if (statusTag != null) {
+                statusTag.setVisible(!realMap);
+            }
+        }
+
+        @Override
+        protected void paintFallback(Graphics2D g2) {
 
             g2.setColor(new Color(242, 240, 232));
             g2.fillRect(0, 0, getWidth(), getHeight());
@@ -466,8 +519,6 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
             g2.setColor(TaxiSharePrototype.TEXT_DARK);
             g2.setStroke(new BasicStroke(4f));
             g2.drawOval(302, 116, 16, 16);
-
-            g2.dispose();
         }
     }
 }

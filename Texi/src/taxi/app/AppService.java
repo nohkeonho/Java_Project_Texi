@@ -1,5 +1,6 @@
 package taxi.app;
 
+import java.awt.image.BufferedImage;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -20,6 +21,8 @@ import taxi.algorithm.ScoreBasedMatcher.StopType;
 import taxi.algorithm.ScoreBasedMatcher.UserRequest;
 import taxi.algorithm.ScoreBasedMatcher.Waypoint;
 import taxi.dao.MemberDAO;
+import taxi.map.KakaoMapClient;
+import taxi.map.MapService;
 import taxi.dao.RatingDAO;
 import taxi.dao.RideMatchDAO;
 import taxi.dao.RideRequestDAO;
@@ -75,6 +78,11 @@ public class AppService {
     private final ReportService reportService = new ReportService();
     private final ReportPenaltyService penaltyService = new ReportPenaltyService();
     private final ScoreBasedMatcher matcher = new ScoreBasedMatcher();
+
+    /** 지도 API 창구. 테스트에서 가짜 서버로 바꿔 끼울 수 있도록 필드에 두지 않고 쓸 때마다 꺼낸다. */
+    private static MapService map() {
+        return MapService.getInstance();
+    }
 
     private final Session session = new Session();
 
@@ -175,8 +183,8 @@ public class AppService {
         PlaceDirectory.Place origin = findPlace(originName, "출발지");
         PlaceDirectory.Place dest = findPlace(destName, "도착지");
 
-        // 혼자 갈 때의 예상 거리·요금 (알고리즘의 계산식을 그대로 사용)
-        double soloKm = matcher.calculateDistanceKm(toLatLng(origin), toLatLng(dest));
+        // 혼자 갈 때의 예상 거리·요금: 지도 API 의 실제 도로 거리 (실패하면 직선거리 x 1.25)
+        double soloKm = roadDistanceKm(toLatLng(origin), List.of(), toLatLng(dest));
 
         LocalDateTime now = LocalDateTime.now().withNano(0);
         RideRequest r = new RideRequest();
@@ -212,7 +220,7 @@ public class AppService {
     public int estimateSoloFare(String originName, String destName) throws AppException {
         PlaceDirectory.Place origin = findPlace(originName, "출발지");
         PlaceDirectory.Place dest = findPlace(destName, "도착지");
-        double km = matcher.calculateDistanceKm(toLatLng(origin), toLatLng(dest));
+        double km = roadDistanceKm(toLatLng(origin), List.of(), toLatLng(dest));
         return matcher.estimateTaxiFare(km);
     }
 
@@ -533,12 +541,70 @@ public class AppService {
         return session.getMatchId();
     }
 
+    /**
+     * 장소 이름 → 좌표.
+     *  1) 시연용으로 등록한 장소(PlaceDirectory)를 먼저 찾는다.
+     *     → "선문대학교", "천안터미널" 은 항상 같은 정식 이름이 되어, 알고리즘의 "같은 목적지" 비교가 안정적이다.
+     *     → API 사용량도 아낄 수 있다.
+     *  2) 없으면 카카오 장소 검색 (키가 있을 때만). 찾은 장소는 카카오의 장소 이름을 그대로 쓴다.
+     */
     private PlaceDirectory.Place findPlace(String name, String label) throws AppException {
         PlaceDirectory.Place p = PlaceDirectory.find(name);
-        if (p == null) {
-            throw new AppException(label + " '" + name + "' 을(를) 찾을 수 없습니다. 목록에 있는 장소를 입력해 주세요.");
+        if (p != null) {
+            return p;
         }
-        return p;
+        KakaoMapClient.FoundPlace found = map().searchPlace(name);
+        if (found != null) {
+            return new PlaceDirectory.Place(found.name, found.lat, found.lng);
+        }
+        if (map().isApiEnabled()) {
+            throw new AppException(label + " '" + name + "' 을(를) 찾을 수 없습니다. 장소 이름을 다시 확인해 주세요.");
+        }
+        throw new AppException(label + " '" + name + "' 을(를) 찾을 수 없습니다. 목록에 있는 장소를 입력해 주세요.");
+    }
+
+    /**
+     * 실제 도로 거리(km). 출발 → 경유지들 → 도착 순서.
+     * 지도 API 가 없거나 실패하면, 알고리즘과 같은 방식(구간별 직선거리 x 1.25)으로 계산한다.
+     */
+    private double roadDistanceKm(LatLng origin, List<LatLng> waypoints, LatLng dest) {
+        KakaoMapClient.DriveResult road = map().drive(origin, waypoints, dest);
+        if (road != null) {
+            return road.distanceM / 1000.0;
+        }
+        double km = 0;
+        LatLng prev = origin;
+        for (LatLng w : waypoints) {
+            km += matcher.calculateDistanceKm(prev, w);
+            prev = w;
+        }
+        return km + matcher.calculateDistanceKm(prev, dest);
+    }
+
+    /** 지도 API 상태 (화면·로그 표시용). 예) "지도 API 사용 (키 32자리)" */
+    public String getMapStatus() {
+        return map().getStatusText();
+    }
+
+    /** 호출 화면용 지도: 출발지·도착지 마커. 장소를 모르거나 API 를 못 쓰면 null (화면은 그림 지도를 그린다). */
+    public BufferedImage loadRouteMap(String originName, String destName, int width, int height) {
+        try {
+            PlaceDirectory.Place origin = findPlace(originName, "출발지");
+            PlaceDirectory.Place dest = findPlace(destName, "도착지");
+            return map().staticMap(List.of(toLatLng(origin), toLatLng(dest)), width, height);
+        } catch (AppException e) {
+            return null;
+        }
+    }
+
+    /** 매칭 화면용 지도: 탑승 순서대로 타는 곳 + 목적지 마커 (정적 지도는 마커 최대 5개 = 4명 + 목적지) */
+    public BufferedImage loadMatchMap(MatchView match, int width, int height) {
+        List<LatLng> markers = new ArrayList<>();
+        for (MatchView.Rider r : match.getRiders()) {
+            markers.add(new LatLng(r.getOriginLat(), r.getOriginLng()));
+        }
+        markers.add(new LatLng(match.getDestLat(), match.getDestLng()));
+        return map().staticMap(markers, width, height);
     }
 
     /** 알고리즘은 사용자 ID 를 문자열로 쓰므로 회원 번호를 문자열로 바꿔서 쓴다. */
@@ -607,10 +673,14 @@ public class AppService {
      *  - 각자 탄 거리: (우회율 × 혼자 갈 때 거리)
      */
     private long saveMatch(MatchResult res, Map<String, RideRequest> requestOfUser) throws SQLException {
+        // 최종 경로 한 번만 지도 API 로 실제 도로 거리를 구해서 총 요금·분담금을 다시 계산한다.
+        // (후보 조합마다 API 를 부르면 사용량이 금방 바닥나므로, 점수 계산은 알고리즘의 추정 거리 그대로 둔다)
+        RoadFare road = roadFareForRoute(res);
+
         RideMatch match = new RideMatch();
         match.setMatchScore(res.totalScore);
-        match.setTotalDistanceM((int) Math.round(res.totalDistanceKm * 1000));
-        match.setTotalFare(res.totalFare);
+        match.setTotalDistanceM(road.distanceM);
+        match.setTotalFare(road.totalFare);
 
         List<MatchMember> members = new ArrayList<>();
         int order = 1;
@@ -631,11 +701,52 @@ public class AppService {
             mm.setOwnDistanceM((int) Math.round(rideKm * 1000));
             mm.setDetourM((int) Math.max(0, Math.round((rideKm - soloKm) * 1000)));
             mm.setMatchScore(res.totalScore);
-            mm.setFareShare(res.fareSplit.get(w.userId));
+            mm.setFareShare(road.fareSplit.get(w.userId));
             members.add(mm);
             order++;
         }
         return matchDAO.createMatch(match, members);
+    }
+
+    /** 최종 경로의 거리·총 요금·분담금 묶음 */
+    private static final class RoadFare {
+        final int distanceM;
+        final int totalFare;
+        final Map<String, Integer> fareSplit;
+
+        RoadFare(int distanceM, int totalFare, Map<String, Integer> fareSplit) {
+            this.distanceM = distanceM;
+            this.totalFare = totalFare;
+            this.fareSplit = fareSplit;
+        }
+    }
+
+    /**
+     * 알고리즘이 정한 탑승 순서대로 지도 API 에 실제 도로 거리를 묻는다.
+     *  - 성공: 실제 거리로 총 요금을 다시 계산하고, 알고리즘의 분담 규칙(혼자 갈 거리 비율)으로 다시 나눈다.
+     *  - 실패: 알고리즘의 결과(추정 거리·요금)를 그대로 쓴다.
+     */
+    private RoadFare roadFareForRoute(MatchResult res) {
+        List<LatLng> stops = new ArrayList<>();   // 탑승 순서대로 타는 곳
+        for (Waypoint w : res.route) {
+            if (w.type != StopType.PICKUP) {
+                continue;
+            }
+            LatLng p = findUser(res, w.userId).origin;
+            // 같은 곳에서 여러 명이 타면(예: 모두 선문대 정문) 그 지점은 한 번만 들른다.
+            // 같은 좌표를 경유지로 여러 번 보내면 길찾기 API 가 "같은 지점" 오류를 낼 수 있기 때문이다.
+            if (stops.isEmpty() || matcher.calculateDistanceKm(stops.get(stops.size() - 1), p) > 0.005) {
+                stops.add(p);
+            }
+        }
+        LatLng dest = res.users.get(0).destination;   // 같은 목적지끼리만 매칭되므로 아무나의 목적지
+        KakaoMapClient.DriveResult drive = stops.isEmpty() ? null
+                : map().drive(stops.get(0), stops.subList(1, stops.size()), dest);
+        if (drive == null) {
+            return new RoadFare((int) Math.round(res.totalDistanceKm * 1000), res.totalFare, res.fareSplit);
+        }
+        int totalFare = matcher.estimateTaxiFare(drive.distanceM / 1000.0);
+        return new RoadFare(drive.distanceM, totalFare, matcher.calculateProportionalFare(res.users, totalFare));
     }
 
     private static UserRequest findUser(MatchResult res, String userId) {
@@ -686,19 +797,24 @@ public class AppService {
         }
         List<MatchView.Rider> riders = new ArrayList<>();
         String destination = "";
+        double destLat = 0;
+        double destLng = 0;
         for (MatchMember mm : matchDAO.findMembersByMatchId(matchId)) {   // 탑승 순서대로 온다
             Member m = memberDAO.findById(mm.getMemberId());
             RideRequest r = requestDAO.findById(mm.getRequestId());
             destination = r.getDestName();
+            destLat = r.getDestLat();
+            destLng = r.getDestLng();
             riders.add(new MatchView.Rider(
                     mm.getMemberId(), m.getNickname(), r.getOriginName(), mm.getPickupOrder(), mm.getFareShare(),
                     session.isLoggedIn() && mm.getMemberId() == session.getMemberId(),
                     mm.getResponse() == MatchMember.Response.ACCEPTED,
-                    m.getAvgRating(), m.getRatingCount()));
+                    m.getAvgRating(), m.getRatingCount(),
+                    r.getOriginLat(), r.getOriginLng()));
         }
         return new MatchView(matchId, match.getStatus(), destination,
                 match.getTotalFare() == null ? 0 : match.getTotalFare(),
                 match.getTotalDistanceM() == null ? 0 : match.getTotalDistanceM(),
-                match.getMatchScore(), riders);
+                match.getMatchScore(), riders, destLat, destLng);
     }
 }

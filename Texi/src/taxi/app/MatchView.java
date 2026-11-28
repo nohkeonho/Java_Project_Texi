@@ -25,9 +25,12 @@ public class MatchView {
         private final boolean accepted;    // 매칭 제안을 수락했는지
         private final double avgRating;    // 평균 평점 (평점이 없으면 0.0)
         private final int ratingCount;     // 받은 평점 개수
+        private final double originLat;    // 타는 곳 좌표 (지도에 마커를 찍을 때 사용)
+        private final double originLng;
 
         Rider(long memberId, String nickname, String originName, int pickupOrder,
-              int fareShare, boolean me, boolean accepted, double avgRating, int ratingCount) {
+              int fareShare, boolean me, boolean accepted, double avgRating, int ratingCount,
+              double originLat, double originLng) {
             this.memberId = memberId;
             this.nickname = nickname;
             this.originName = originName;
@@ -37,6 +40,8 @@ public class MatchView {
             this.accepted = accepted;
             this.avgRating = avgRating;
             this.ratingCount = ratingCount;
+            this.originLat = originLat;
+            this.originLng = originLng;
         }
 
         public long getMemberId() { return memberId; }
@@ -48,6 +53,8 @@ public class MatchView {
         public boolean isAccepted() { return accepted; }
         public double getAvgRating() { return avgRating; }
         public int getRatingCount() { return ratingCount; }
+        public double getOriginLat() { return originLat; }
+        public double getOriginLng() { return originLng; }
 
         /** 화면 표시용 평점 문구. 예) "★4.8 (5)" / 평점이 없으면 "신규" */
         public String getRatingText() {
@@ -62,9 +69,11 @@ public class MatchView {
     private final int totalDistanceM;
     private final Double matchScore;
     private final List<Rider> riders;   // 탑승 순서대로
+    private final double destLat;       // 목적지 좌표 (지도용)
+    private final double destLng;
 
     MatchView(long matchId, RideMatch.Status status, String destinationName, int totalFare,
-              int totalDistanceM, Double matchScore, List<Rider> riders) {
+              int totalDistanceM, Double matchScore, List<Rider> riders, double destLat, double destLng) {
         this.matchId = matchId;
         this.status = status;
         this.destinationName = destinationName;
@@ -72,12 +81,16 @@ public class MatchView {
         this.totalDistanceM = totalDistanceM;
         this.matchScore = matchScore;
         this.riders = Collections.unmodifiableList(new ArrayList<>(riders));   // 화면에서 목록을 못 바꾸게
+        this.destLat = destLat;
+        this.destLng = destLng;
     }
 
     public long getMatchId() { return matchId; }
     public RideMatch.Status getStatus() { return status; }
     public String getDestinationName() { return destinationName; }
     public int getTotalFare() { return totalFare; }
+    public double getDestLat() { return destLat; }
+    public double getDestLng() { return destLng; }
     public int getTotalDistanceM() { return totalDistanceM; }
     public Double getMatchScore() { return matchScore; }
     public List<Rider> getRiders() { return riders; }
