@@ -83,4 +83,52 @@ public class UIComponents {
             }
         }
     }
+
+    // 비밀번호 입력칸: RoundedTextField 와 모양은 같고, 입력한 글자가 ●●● 로 가려진다.
+    // 값을 읽을 때는 getText() 대신 getPassword() 를 쓴다. (char[] 로 돌려줌)
+    public static class RoundedPasswordField extends JPasswordField {
+        private String placeholder;
+
+        public RoundedPasswordField(String placeholder) {
+            this.placeholder = placeholder;
+            setFont(new Font("맑은 고딕", Font.PLAIN, 13));
+            setForeground(TaxiSharePrototype.TEXT_DARK);
+            setOpaque(false);
+            setBorder(new EmptyBorder(4, 18, 4, 18));
+
+            Dimension fixedSize = new Dimension(340, 46);
+            setPreferredSize(fixedSize);
+            setMaximumSize(fixedSize);
+            setMinimumSize(fixedSize);
+        }
+
+        /** 입력한 비밀번호를 문자열로 돌려준다. */
+        public String getPasswordText() {
+            return new String(getPassword());
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(TaxiSharePrototype.BG_WHITE);
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+            g2.setColor(TaxiSharePrototype.BORDER_GRAY);
+            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+            g2.dispose();
+
+            super.paintComponent(g);
+
+            if (getPassword().length == 0 && !isFocusOwner()) {
+                Graphics2D g2p = (Graphics2D) g.create();
+                g2p.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2p.setColor(TaxiSharePrototype.TEXT_GRAY);
+                g2p.setFont(getFont());
+                FontMetrics fm = g2p.getFontMetrics();
+                int y = (getHeight() - fm.getHeight()) / 2 + fm.getAscent();
+                g2p.drawString(placeholder, 18, y);
+                g2p.dispose();
+            }
+        }
+    }
 }

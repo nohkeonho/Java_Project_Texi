@@ -8,14 +8,30 @@ import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
+import taxi.app.AppService;
+
+/**
+ * 회원가입 화면.
+ * [통합 3단계] 임시 저장(registerAccount) 대신 AppService.signUp() 으로 DB 에 가입한다.
+ *   서버 B 가 요구하는 항목에 맞춰 추가한 것:
+ *   - 닉네임 (매칭 상대에게 보이는 이름, 중복 불가)
+ *   - 비밀번호 확인
+ *   - 개인정보 수집·이용 동의 (위치정보 동의와 함께 필수, 계획서의 동의 절차)
+ *   아이디는 이메일 형식이어야 한다. (서버 B 규칙)
+ */
 public class SignupPanel extends JPanel {
     private UIComponents.RoundedTextField idField;
-    private UIComponents.RoundedTextField pwField;
+    private UIComponents.RoundedTextField nicknameField;
+    private UIComponents.RoundedPasswordField pwField;
+    private UIComponents.RoundedPasswordField pwConfirmField;
     private JToggleButton maleCheck;
     private JToggleButton femaleCheck;
     private ButtonGroup genderGroup;
     private JTextArea styleArea;
+    private JCheckBox privacyCheckBox;
     private JCheckBox locationCheckBox;
+
+    private final AppService app = AppService.getInstance();
 
     private final String STYLE_PLACEHOLDER = "예) 스쳐 지나가는 바람처럼 고요하게, 때로는 작은 별빛 같은 따뜻한 인사를 나누며";
 
@@ -62,14 +78,24 @@ public class SignupPanel extends JPanel {
         add(titlePanel);
         add(Box.createVerticalStrut(18));
 
-        // 아이디
-        idField = new UIComponents.RoundedTextField("아이디를 입력하세요");
-        addFormField("아이디", idField);
+        // 아이디 (이메일)
+        idField = new UIComponents.RoundedTextField("예) taxi@sunmoon.ac.kr");
+        addFormField("아이디 (이메일)", idField);
+        add(Box.createVerticalStrut(10));
+
+        // 닉네임
+        nicknameField = new UIComponents.RoundedTextField("한글·영문·숫자 2~10자");
+        addFormField("닉네임 (동승자에게 보이는 이름)", nicknameField);
         add(Box.createVerticalStrut(10));
 
         // 비밀번호
-        pwField = new UIComponents.RoundedTextField("비밀번호를 입력하세요");
+        pwField = new UIComponents.RoundedPasswordField("영문+숫자 8자 이상");
         addFormField("비밀번호", pwField);
+        add(Box.createVerticalStrut(10));
+
+        // 비밀번호 확인
+        pwConfirmField = new UIComponents.RoundedPasswordField("비밀번호를 한 번 더 입력하세요");
+        addFormField("비밀번호 확인", pwConfirmField);
         add(Box.createVerticalStrut(10));
 
         // 성별 선택
@@ -157,18 +183,13 @@ public class SignupPanel extends JPanel {
         add(hintWrapper);
         add(Box.createVerticalStrut(12));
 
-        // 위치정보 수집 동의 체크박스
-        locationCheckBox = new JCheckBox(" 위치정보 수집 및 활용에 동의하시겠습니까?");
-        locationCheckBox.setFont(new Font("맑은 고딕", Font.BOLD, 12));
-        locationCheckBox.setForeground(TaxiSharePrototype.TEXT_DARK);
-        locationCheckBox.setOpaque(true);
-        locationCheckBox.setBackground(new Color(248, 249, 252));
-        locationCheckBox.setFocusPainted(false);
-        locationCheckBox.setBorder(BorderFactory.createLineBorder(TaxiSharePrototype.BORDER_GRAY, 1, true));
-        locationCheckBox.setMaximumSize(new Dimension(350, 42));
-        locationCheckBox.setPreferredSize(new Dimension(350, 42));
-        locationCheckBox.setAlignmentX(Component.CENTER_ALIGNMENT);
+        // 필수 동의 체크박스 2개 (둘 다 체크해야 가입 가능)
+        privacyCheckBox = createConsentCheckBox(" [필수] 개인정보 수집·이용에 동의합니다");
+        add(privacyCheckBox);
+        add(Box.createVerticalStrut(6));
+        locationCheckBox = createConsentCheckBox(" [필수] 위치정보 수집·이용에 동의합니다");
         add(locationCheckBox);
+        add(Box.createVerticalStrut(14));
 
         add(Box.createVerticalGlue());
 
@@ -177,11 +198,19 @@ public class SignupPanel extends JPanel {
         submitBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
         submitBtn.addActionListener(e -> {
             String newId = idField.getText().trim();
-            String newPw = pwField.getText().trim();
+            String nickname = nicknameField.getText().trim();
+            String newPw = pwField.getPasswordText();
+            String newPwConfirm = pwConfirmField.getPasswordText();
 
+            // 빈칸은 화면에서 바로 알려 준다. (형식·중복 같은 자세한 검사는 서버 B 가 한다)
             if (newId.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "아이디를 입력해주세요.", "필수 입력 안내", JOptionPane.WARNING_MESSAGE);
+                JOptionPane.showMessageDialog(this, "아이디(이메일)를 입력해주세요.", "필수 입력 안내", JOptionPane.WARNING_MESSAGE);
                 idField.requestFocus();
+                return;
+            }
+            if (nickname.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "닉네임을 입력해주세요.", "필수 입력 안내", JOptionPane.WARNING_MESSAGE);
+                nicknameField.requestFocus();
                 return;
             }
             if (newPw.isEmpty()) {
@@ -193,26 +222,29 @@ public class SignupPanel extends JPanel {
                 JOptionPane.showMessageDialog(this, "성별을 선택해주세요.", "필수 선택 안내", JOptionPane.WARNING_MESSAGE);
                 return;
             }
-            if (!locationCheckBox.isSelected()) {
-                JOptionPane.showMessageDialog(this, "위치정보 수집 및 활용에 동의해야 가입이 가능합니다.", "필수 동의 안내", JOptionPane.WARNING_MESSAGE);
+            if (!privacyCheckBox.isSelected() || !locationCheckBox.isSelected()) {
+                JOptionPane.showMessageDialog(this, "개인정보와 위치정보 수집·이용에 모두 동의해야 가입이 가능합니다.", "필수 동의 안내", JOptionPane.WARNING_MESSAGE);
                 return;
             }
 
-            String selectedGender = maleCheck.isSelected() ? "남성" : "여성";
-            String rawStyle = styleArea.getText().trim();
-            String finalStyle = rawStyle.equals(STYLE_PLACEHOLDER) ? "" : rawStyle;
+            // 서버 B 는 성별을 "M" / "F" 로 저장한다
+            String gender = maleCheck.isSelected() ? "M" : "F";
+            boolean agreedPrivacy = privacyCheckBox.isSelected();
             boolean agreedLocation = locationCheckBox.isSelected();
+            // TODO(통합 6단계): 동승 스타일(styleArea)은 아직 DB 에 저장하지 않는다. 프로필 화면 연결 때 함께 저장 예정.
 
-            mainFrame.registerAccount(newId, newPw, selectedGender, finalStyle, agreedLocation);
-
-            JOptionPane.showMessageDialog(
-                    this,
-                    "회원가입이 완료되었습니다.\n가입하신 아이디와 비밀번호로 로그인해주세요.",
-                    "가입 완료",
-                    JOptionPane.INFORMATION_MESSAGE
-            );
-            clearForm();
-            mainFrame.showScreen("LOGIN");
+            BackgroundTask.run(this, submitBtn,
+                    () -> app.signUp(newId, newPw, newPwConfirm, nickname, gender, agreedPrivacy, agreedLocation),
+                    memberId -> {
+                        JOptionPane.showMessageDialog(
+                                this,
+                                "회원가입이 완료되었습니다.\n가입하신 아이디(이메일)와 비밀번호로 로그인해주세요.",
+                                "가입 완료",
+                                JOptionPane.INFORMATION_MESSAGE
+                        );
+                        clearForm();
+                        mainFrame.showScreen("LOGIN");
+                    });
         });
         add(submitBtn);
     }
@@ -237,7 +269,9 @@ public class SignupPanel extends JPanel {
 
     private void clearForm() {
         if (idField != null) idField.setText("");
+        if (nicknameField != null) nicknameField.setText("");
         if (pwField != null) pwField.setText("");
+        if (pwConfirmField != null) pwConfirmField.setText("");
         if (genderGroup != null) genderGroup.clearSelection();
         if (maleCheck != null) {
             maleCheck.setBackground(TaxiSharePrototype.BG_WHITE);
@@ -253,7 +287,24 @@ public class SignupPanel extends JPanel {
             styleArea.setText(STYLE_PLACEHOLDER);
             styleArea.setForeground(TaxiSharePrototype.TEXT_GRAY);
         }
+        if (privacyCheckBox != null) privacyCheckBox.setSelected(false);
         if (locationCheckBox != null) locationCheckBox.setSelected(false);
+    }
+
+    /** 동의 체크박스 모양 (원래 위치정보 체크박스와 같은 디자인) */
+    private JCheckBox createConsentCheckBox(String text) {
+        JCheckBox box = new JCheckBox(text);
+        box.setFont(new Font("맑은 고딕", Font.BOLD, 12));
+        box.setForeground(TaxiSharePrototype.TEXT_DARK);
+        box.setOpaque(true);
+        box.setBackground(new Color(248, 249, 252));
+        box.setFocusPainted(false);
+        box.setBorder(BorderFactory.createLineBorder(TaxiSharePrototype.BORDER_GRAY, 1, true));
+        box.setBorderPainted(true);
+        box.setMaximumSize(new Dimension(350, 40));
+        box.setPreferredSize(new Dimension(350, 40));
+        box.setAlignmentX(Component.CENTER_ALIGNMENT);
+        return box;
     }
 
     private JToggleButton createGenderToggleButton(String text, boolean isMale) {

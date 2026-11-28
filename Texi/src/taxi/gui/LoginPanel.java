@@ -6,13 +6,20 @@ import java.awt.*;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
+import taxi.app.AppService;
+import taxi.model.Member;
+
+/**
+ * 로그인 화면.
+ * [통합 3단계] 임시 계정(admin/1234) 비교 대신 AppService.login() 으로 DB 의 회원 정보와 비교한다.
+ *   - 아이디 = 가입할 때 쓴 이메일
+ *   - 정지·탈퇴 회원은 AppService 가 알려 주는 문구를 그대로 보여 준다.
+ */
 public class LoginPanel extends JPanel {
     private UIComponents.RoundedTextField idField;
-    private UIComponents.RoundedTextField pwField;
-    
- // 현재 저장된 테스트 계정 정보 (추후 SignupPanel / 파일 / DB / AuthManager 등으로 교체)
-    private static final String SAVED_USER_ID = "admin";
-    private static final String SAVED_USER_PW = "1234";
+    private UIComponents.RoundedPasswordField pwField;   // 입력한 글자가 ●●● 로 가려지는 칸
+
+    private final AppService app = AppService.getInstance();
 
     public LoginPanel(TaxiSharePrototype mainFrame) {
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
@@ -66,7 +73,7 @@ public class LoginPanel extends JPanel {
         add(idLabel);
         add(Box.createVerticalStrut(6));
 
-        idField = new UIComponents.RoundedTextField("아이디를 입력하세요");
+        idField = new UIComponents.RoundedTextField("아이디(이메일)를 입력하세요");
         idField.setAlignmentX(Component.CENTER_ALIGNMENT);
         add(idField);
         add(Box.createVerticalStrut(16));
@@ -77,7 +84,7 @@ public class LoginPanel extends JPanel {
         add(pwLabel);
         add(Box.createVerticalStrut(6));
 
-        pwField = new UIComponents.RoundedTextField("비밀번호를 입력하세요");
+        pwField = new UIComponents.RoundedPasswordField("비밀번호를 입력하세요");
         pwField.setAlignmentX(Component.CENTER_ALIGNMENT);
         add(pwField);
         add(Box.createVerticalStrut(24));
@@ -88,7 +95,7 @@ public class LoginPanel extends JPanel {
         loginBtn.addActionListener(e -> {
         	// LoginPanel.java 로그인 버튼 리스너 내부
         	String userId = idField.getText().trim();
-        	String password = pwField.getText().trim();
+        	String password = pwField.getPasswordText();   // 비밀번호는 앞뒤 공백도 그대로 비교해야 하므로 trim 하지 않는다
 
         	if (userId.isEmpty()) {
         	    JOptionPane.showMessageDialog(this,
@@ -108,23 +115,32 @@ public class LoginPanel extends JPanel {
         	    return;
         	}
 
-        	if (!mainFrame.verifyCredentials(userId, password)) {
-        	    JOptionPane.showMessageDialog(
-        	            this,
-        	            "아이디 또는 비밀번호가 일치하지 않습니다.\n회원가입한 정보를 다시 확인해주세요.",
-        	            "로그인 실패",
-        	            JOptionPane.ERROR_MESSAGE
-        	    );
-        	    pwField.setText("");
-        	    pwField.requestFocus();
-        	    return;
-        	}
-
-        	// 로그인 성공 -> 메인 허브(HOME)로 이동
-        	mainFrame.setLoggedIn(true);
-        	mainFrame.showScreen("HOME");
+        	// DB 로그인은 시간이 걸릴 수 있으므로 BackgroundTask 로 뒤에서 실행 (화면 멈춤 방지)
+        	BackgroundTask.run(this, loginBtn,
+        	        () -> {
+        	            Member member = app.login(userId, password);
+        	            String notice = app.getLoginNotice();   // 신고 누적 경고 문구 (없으면 null)
+        	            return new LoginResult(member, notice);
+        	        },
+        	        result -> {
+        	            // 로그인 성공 -> 메인 허브(HOME)로 이동
+        	            mainFrame.onLoginSuccess(result.member, password);
+        	            idField.setText("");
+        	            pwField.setText("");
+        	            if (result.notice != null) {
+        	                JOptionPane.showMessageDialog(this, result.notice, "신고 누적 안내", JOptionPane.WARNING_MESSAGE);
+        	            }
+        	        },
+        	        () -> {
+        	            // 실패(비밀번호 틀림, 정지 회원 등) -> 알림창은 BackgroundTask 가 띄워 준다
+        	            pwField.setText("");
+        	            pwField.requestFocus();
+        	        });
         });
         add(loginBtn);
+
+        // 비밀번호 칸에서 Enter 를 누르면 로그인 버튼을 누른 것과 같게
+        pwField.addActionListener(e -> loginBtn.doClick());
         add(Box.createVerticalStrut(16));
 
         // 하단 회원가입 링크
@@ -145,5 +161,16 @@ public class LoginPanel extends JPanel {
         });
         bottomLinkPanel.add(signupLink);
         add(bottomLinkPanel);
+    }
+
+    /** 뒤에서 실행한 로그인 결과 2가지(회원, 경고 문구)를 한 번에 돌려받기 위한 작은 상자 */
+    private static class LoginResult {
+        final Member member;
+        final String notice;
+
+        LoginResult(Member member, String notice) {
+            this.member = member;
+            this.notice = notice;
+        }
     }
 }

@@ -3,6 +3,9 @@ package taxi.gui;
 import javax.swing.*;
 import java.awt.*;
 
+import taxi.app.AppService;
+import taxi.model.Member;
+
 public class TaxiSharePrototype extends JFrame {
 
     public static final Color PRIMARY_BLUE = new Color(37, 83, 244);     // #2553F4
@@ -24,10 +27,12 @@ public class TaxiSharePrototype extends JFrame {
     private int currentPaidFare = 6000;
 
     // 계정 및 프로필 상태값
-    private String registeredUserId = "admin";
-    private String registeredUserPw = "1234";
+    // [통합 3단계] 로그인은 이제 DB(AppService)로 한다. 아래 값들은 프로필 화면(ProfilePanel)이
+    //              아직 읽고 있어서, 로그인할 때 DB 의 회원 정보로 채워 둔다. (통합 6단계에서 정리 예정)
+    private String registeredUserId = "";
+    private String registeredUserPw = "";
     private String registeredGender = "남성";
-    private String registeredStyle = "스쳐 지나가는 바람처럼 고요하게, 가벼운 인사 정도만 나누어요";
+    private String registeredStyle = "";
     private boolean locationConsent = true;
     private boolean isLoggedIn = false;
 
@@ -43,7 +48,12 @@ public class TaxiSharePrototype extends JFrame {
         homePanel = new HomePanel(this);
 
         mainContainer.add(new LoginPanel(this), "LOGIN");
-        mainContainer.add(new SignupPanel(this), "SIGNUP");
+        // 회원가입 화면은 입력칸이 많아 창보다 길어서, 세로 스크롤이 되게 감싼다
+        JScrollPane signupScroll = new JScrollPane(new SignupPanel(this),
+                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        signupScroll.setBorder(null);
+        signupScroll.getVerticalScrollBar().setUnitIncrement(16);   // 마우스 휠 한 번에 조금 더 많이 내려가게
+        mainContainer.add(signupScroll, "SIGNUP");
         mainContainer.add(homePanel, "HOME");
         mainContainer.add(new CallTaxiPanel(this), "CALL");
         mainContainer.add(new MatchingResultPanel(this), "MATCHING");
@@ -75,11 +85,26 @@ public class TaxiSharePrototype extends JFrame {
         this.locationConsent = locationConsent;
     }
 
-    public boolean verifyCredentials(String userId, String password) {
-        if (registeredUserId == null || registeredUserPw == null) {
-            return false;
-        }
-        return registeredUserId.equals(userId) && registeredUserPw.equals(password);
+    /**
+     * 로그인에 성공했을 때 LoginPanel 이 부른다.
+     * 홈 화면 인사말을 닉네임으로 바꾸고, 프로필 화면용 값을 채운 뒤 홈으로 이동한다.
+     */
+    public void onLoginSuccess(Member member, String password) {
+        this.registeredUserId = member.getEmail();
+        this.registeredUserPw = password;   // 프로필 화면이 아직 이 값을 읽는다 (통합 6단계에서 제거 예정)
+        this.registeredGender = "F".equals(member.getGender()) ? "여성" : "남성";
+        this.isLoggedIn = true;
+        homePanel.setUserGreeting(member.getNickname());
+        showScreen("HOME");
+    }
+
+    /** 로그아웃: 로그인 정보를 지우고 로그인 화면으로 */
+    public void logout() {
+        AppService.getInstance().logout();
+        this.isLoggedIn = false;
+        this.registeredUserId = "";
+        this.registeredUserPw = "";
+        showScreen("LOGIN");
     }
 
     public String getRegisteredUserId() {
