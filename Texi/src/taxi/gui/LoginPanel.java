@@ -124,7 +124,7 @@ public class LoginPanel extends JPanel {
         	        },
         	        result -> {
         	            // 로그인 성공 -> 메인 허브(HOME)로 이동
-        	            mainFrame.onLoginSuccess(result.member, password);
+        	            mainFrame.onLoginSuccess(result.member);
         	            idField.setText("");
         	            pwField.setText("");
         	            if (result.notice != null) {

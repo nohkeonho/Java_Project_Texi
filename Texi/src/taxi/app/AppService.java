@@ -27,6 +27,7 @@ import taxi.model.MatchMember;
 import taxi.model.Member;
 import taxi.model.PenaltyResult;
 import taxi.model.RatingSummary;
+import taxi.model.Report;
 import taxi.model.RideMatch;
 import taxi.model.RideRequest;
 import taxi.service.RatingService;
@@ -123,16 +124,28 @@ public class AppService {
      */
     public long signUp(String email, String password, String passwordConfirm, String nickname, String gender,
                        boolean privacyAgreed, boolean locationAgreed) throws AppException {
+        return signUp(email, password, passwordConfirm, nickname, gender, null, privacyAgreed, locationAgreed);
+    }
+
+    /** 동승 스타일까지 함께 저장하는 회원가입. rideStyle 은 비워도 된다. */
+    public long signUp(String email, String password, String passwordConfirm, String nickname, String gender,
+                       String rideStyle, boolean privacyAgreed, boolean locationAgreed) throws AppException {
         // 1) 필수 동의 확인 (계획서: 미동의 시 가입 차단)
         ConsentCheckResult consent = ConsentCheckResult.check(privacyAgreed, locationAgreed);
         if (!consent.isOk()) {
             throw new AppException(consent.getMessage());
         }
         try {
+            // 가입 전에 스타일 길이부터 검사 → 가입은 됐는데 스타일만 실패하는 상황을 막는다
+            String style = AuthService.normalizeRideStyle(rideStyle);
             // 2) 회원가입 (입력 검사·중복 검사·비밀번호 해시는 AuthService 가 한다)
             long memberId = authService.signUp(email, password, passwordConfirm, nickname, gender);
             // 3) 동의 시각 저장
             ConsentService.afterSignup(memberId, privacyAgreed, locationAgreed);
+            // 4) 동승 스타일 저장 (입력했을 때만)
+            if (style != null) {
+                memberDAO.updateRideStyle(memberId, style);
+            }
             return memberId;
         } catch (AuthException e) {
             throw new AppException(e.getMessage(), e);
@@ -378,7 +391,8 @@ public class AppService {
             }
             int soloFare = estimateSoloFare(me.getOriginName(), match.getDestinationName());
             return new RideReceipt(me.getOriginName(), match.getDestinationName(), me.getFareShare(),
-                    match.getTotalFare(), soloFare, match.getRiders().size(), match.getTotalDistanceM());
+                    match.getTotalFare(), soloFare, match.getRiders().size(), match.getTotalDistanceM(),
+                    match.getPartners());
         } catch (SQLException e) {
             throw AppException.db(e);
         }
@@ -408,9 +422,14 @@ public class AppService {
      * 저장되면 신고 누적 검사도 자동으로 된다. (서로 다른 3명 → 상대방 이용정지)
      */
     public boolean report(long partnerId, String detail) throws AppException {
+        return report(partnerId, Report.Reason.OTHER, detail);
+    }
+
+    /** 신고 사유(노쇼, 불쾌한 언행 등)를 골라서 신고. */
+    public boolean report(long partnerId, Report.Reason reason, String detail) throws AppException {
         Long matchId = requireMatch();
         try {
-            return reportService.submit(matchId, session.getMemberId(), partnerId, detail);
+            return reportService.submit(matchId, session.getMemberId(), partnerId, reason, detail);
         } catch (SQLException e) {
             throw AppException.db(e);
         } catch (IllegalArgumentException | IllegalStateException e) {
@@ -428,6 +447,48 @@ public class AppService {
     // =================================================================
 
     /** 내 평점 요약 (프로필 화면용). */
+    /**
+     * 프로필 화면용: DB 에서 내 정보를 다시 읽는다. (로그인 때 받은 정보는 그 뒤 수정 내용이 반영 안 됨)
+     * 비밀번호 해시는 화면에 필요 없으므로 지워서 돌려준다.
+     */
+    public Member getMyProfile() throws AppException {
+        requireLogin();
+        try {
+            Member m = memberDAO.findById(session.getMemberId());
+            if (m == null) {
+                throw new AppException("회원 정보를 찾을 수 없습니다.");
+            }
+            m.setPasswordHash(null);
+            return m;
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    /** 닉네임·동승 스타일 수정. 성공하면 새 정보를 돌려주고 세션의 회원 정보도 바꾼다. */
+    public Member updateProfile(String nickname, String rideStyle) throws AppException {
+        requireLogin();
+        try {
+            authService.updateProfile(session.getMemberId(), nickname, rideStyle);
+        } catch (AuthException e) {
+            throw new AppException(e.getMessage(), e);
+        }
+        Member updated = getMyProfile();
+        session.setMember(updated);   // 인사말·매칭 화면이 바뀐 닉네임을 쓰도록
+        return updated;
+    }
+
+    /** 비밀번호 변경 (현재 비밀번호 확인 필요). */
+    public void changePassword(String currentPassword, String newPassword, String newPasswordConfirm)
+            throws AppException {
+        requireLogin();
+        try {
+            authService.changePassword(session.getMemberId(), currentPassword, newPassword, newPasswordConfirm);
+        } catch (AuthException e) {
+            throw new AppException(e.getMessage(), e);
+        }
+    }
+
     public RatingSummary getMyRating() throws AppException {
         requireLogin();
         try {

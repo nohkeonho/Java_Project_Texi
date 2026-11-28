@@ -23,7 +23,7 @@ public class MemberDAO {
     // 조회할 때 자주 쓰는 컬럼 목록 (비밀번호 해시 포함)
     private static final String COLUMNS =
             "member_id, email, password_hash, nickname, gender, "
-          + "location_agreed_at, is_virtual, avg_rating, rating_count, status, created_at";
+          + "location_agreed_at, ride_style, is_virtual, avg_rating, rating_count, status, created_at";
 
     /** 회원 가입. 새로 만들어진 member_id 를 돌려준다. */
     public long insert(Member m) throws SQLException {
@@ -82,6 +82,59 @@ public class MemberDAO {
         return exists("SELECT 1 FROM member WHERE nickname = ?", nickname);
     }
 
+    /** 닉네임 중복 확인 (프로필 수정용). 나(memberId) 말고 다른 사람이 쓰고 있으면 true. */
+    public boolean existsByNicknameExcept(String nickname, long memberId) throws SQLException {
+        String sql = "SELECT 1 FROM member WHERE nickname = ? AND member_id <> ?";
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, nickname);
+            ps.setLong(2, memberId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    /**
+     * 프로필 수정: 닉네임과 동승 스타일.
+     * (아이디(이메일)와 성별은 바꾸지 않는다. 성별을 바꿀 수 있으면 "동성만 합승" 규칙을 피해 갈 수 있다)
+     *
+     * @param rideStyle 비어 있으면 null 을 넘기면 된다
+     * @return 수정된 행이 있으면 true
+     */
+    public boolean updateProfile(long memberId, String nickname, String rideStyle) throws SQLException {
+        String sql = "UPDATE member SET nickname = ?, ride_style = ? WHERE member_id = ?";
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, nickname);
+            ps.setString(2, rideStyle);
+            ps.setLong(3, memberId);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    /** 동승 스타일만 저장 (회원가입 직후에 사용). */
+    public void updateRideStyle(long memberId, String rideStyle) throws SQLException {
+        String sql = "UPDATE member SET ride_style = ? WHERE member_id = ?";
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, rideStyle);
+            ps.setLong(2, memberId);
+            ps.executeUpdate();
+        }
+    }
+
+    /** 비밀번호 변경. 원문이 아니라 PasswordHasher 로 만든 해시값을 넘겨야 한다. */
+    public boolean updatePasswordHash(long memberId, String passwordHash) throws SQLException {
+        String sql = "UPDATE member SET password_hash = ? WHERE member_id = ?";
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, passwordHash);
+            ps.setLong(2, memberId);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
     /** 위치정보 수집·이용에 동의했을 때 동의 시각을 기록한다. */
     public void agreeLocation(long memberId) throws SQLException {
         String sql = "UPDATE member SET location_agreed_at = NOW() WHERE member_id = ?";
@@ -126,6 +179,7 @@ public class MemberDAO {
         m.setNickname(rs.getString("nickname"));
         m.setGender(rs.getString("gender"));
         m.setLocationAgreedAt(DaoUtil.getDateTime(rs, "location_agreed_at"));
+        m.setRideStyle(rs.getString("ride_style"));
         m.setVirtual(rs.getBoolean("is_virtual"));
         m.setAvgRating(rs.getDouble("avg_rating"));
         m.setRatingCount(rs.getInt("rating_count"));

@@ -1,5 +1,7 @@
 package taxi.app;
 
+import java.util.List;
+
 /**
  * 결제 완료 화면에 보여 줄 "영수증" 한 장.
  *
@@ -16,9 +18,10 @@ public class RideReceipt {
     private final int soloFare;          // 같은 경로를 혼자 탔다면 낼 예상 요금
     private final int riderCount;        // 나를 포함한 탑승 인원
     private final int totalDistanceM;    // 택시 전체 이동 거리(m)
+    private final List<MatchView.Rider> partners;   // 나를 뺀 동승자 (평점·신고 대상)
 
     RideReceipt(String originName, String destinationName, int myFare, int totalFare,
-                int soloFare, int riderCount, int totalDistanceM) {
+                int soloFare, int riderCount, int totalDistanceM, List<MatchView.Rider> partners) {
         this.originName = originName;
         this.destinationName = destinationName;
         this.myFare = myFare;
@@ -26,6 +29,7 @@ public class RideReceipt {
         this.soloFare = soloFare;
         this.riderCount = riderCount;
         this.totalDistanceM = totalDistanceM;
+        this.partners = List.copyOf(partners);   // 밖에서 목록을 바꿔도 영수증은 그대로 (읽기 전용 복사본)
     }
 
     public String getOriginName() { return originName; }
@@ -35,6 +39,7 @@ public class RideReceipt {
     public int getSoloFare() { return soloFare; }
     public int getRiderCount() { return riderCount; }
     public int getTotalDistanceM() { return totalDistanceM; }
+    public List<MatchView.Rider> getPartners() { return partners; }
 
     /** 혼자 탔을 때보다 아낀 금액. 우회 때문에 오히려 더 냈다면 0 으로 본다. */
     public int getSavedAmount() {

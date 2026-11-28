@@ -14,6 +14,7 @@ public class Member {
     private String nickname;
     private String gender;            // "M" 또는 "F"
     private LocalDateTime locationAgreedAt;   // 위치정보 동의 시각 (null이면 미동의)
+    private String rideStyle;         // 나의 동승 스타일 (자유 입력, 최대 100자, 없으면 null)
     private boolean virtual;          // 시뮬레이터용 가상 사용자 여부
     private double avgRating;
     private int ratingCount;
@@ -32,6 +33,8 @@ public class Member {
     public void setGender(String gender) { this.gender = gender; }
     public LocalDateTime getLocationAgreedAt() { return locationAgreedAt; }
     public void setLocationAgreedAt(LocalDateTime locationAgreedAt) { this.locationAgreedAt = locationAgreedAt; }
+    public String getRideStyle() { return rideStyle; }
+    public void setRideStyle(String rideStyle) { this.rideStyle = rideStyle; }
     public boolean isVirtual() { return virtual; }
     public void setVirtual(boolean virtual) { this.virtual = virtual; }
     public double getAvgRating() { return avgRating; }

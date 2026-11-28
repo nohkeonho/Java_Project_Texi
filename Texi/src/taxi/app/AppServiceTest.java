@@ -2,8 +2,14 @@ package taxi.app;
 
 import java.util.List;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+
 import taxi.dao.MemberDAO;
+import taxi.db.DBConnection;
 import taxi.model.Member;
+import taxi.model.Report;
 import taxi.model.RideMatch;
 
 /**
@@ -26,6 +32,7 @@ public class AppServiceTest {
             maleFlow();
             blockedAccounts();
             signUpFlow();
+            profileFlow();
         } catch (Exception e) {
             System.out.println("예상하지 못한 오류로 테스트를 끝까지 진행하지 못했습니다: " + e);
             e.printStackTrace();
@@ -87,6 +94,11 @@ public class AppServiceTest {
         check(partner.getNickname() + " 에게 평점 5점", app.rate(partner.getMemberId(), 5));
         check("평점 미선택(null)은 저장 안 함", !app.rate(partner.getMemberId(), null));
         check(partner.getNickname() + " 신고 저장", app.report(partner.getMemberId(), "통합 테스트 신고입니다."));
+        MatchView.Rider partner2 = match.getPartners().get(1);
+        check(partner2.getNickname() + " 신고 (사유: 불쾌한 언행)",
+                app.report(partner2.getMemberId(), Report.Reason.ABUSE, "불쾌한 언행 및 매너 부족"));
+        check("신고 사유가 ABUSE 로 저장됨",
+                "ABUSE".equals(reportReason(match.getMatchId(), partner2.getMemberId())));
         try {
             app.rate(partner.getMemberId(), 4);
             check("같은 사람 두 번 평점은 거절", false);
@@ -146,7 +158,57 @@ public class AppServiceTest {
                 app.requestRide("선문대학교", "천안터미널", 1) > 0);
     }
 
+    /** 6단계: 동승 스타일 저장, 프로필 수정, 비밀번호 변경 */
+    private static void profileFlow() throws Exception {
+        System.out.println("\n===== 5. 프로필 =====");
+        AppService app = new AppService();
+        String stamp = String.valueOf(System.currentTimeMillis() % 100000);
+        String email = "pf" + stamp + "@sunmoon.test";
+
+        String tooLong = "가".repeat(101);
+        expectFail("동승 스타일 101자 가입은 차단",
+                () -> app.signUp(email, "abc12345", "abc12345", "프로필" + stamp, "M", tooLong, true, true), "100자");
+        check("스타일 오류면 회원도 만들어지지 않음", memberDAO.findByEmail(email) == null);
+
+        app.signUp(email, "abc12345", "abc12345", "프로필" + stamp, "M", "  조용히 가는 걸 좋아해요  ", true, true);
+        app.login(email, "abc12345");
+        Member me = app.getMyProfile();
+        check("가입 때 쓴 동승 스타일 저장 (앞뒤 공백 제거): " + me.getRideStyle(),
+                "조용히 가는 걸 좋아해요".equals(me.getRideStyle()));
+        check("프로필 조회 결과에 비밀번호 해시 없음", me.getPasswordHash() == null);
+
+        expectFail("다른 사람 닉네임(이예빈)으로 변경", () -> app.updateProfile("이예빈", "아무거나"), "이미 사용 중");
+        expectFail("닉네임 1글자", () -> app.updateProfile("가", ""), "2~10자");
+        check("내 닉네임 그대로 + 스타일만 변경",
+                "음악 들으며 가요".equals(app.updateProfile("프로필" + stamp, "음악 들으며 가요").getRideStyle()));
+        Member renamed = app.updateProfile("새이름" + stamp, "   ");
+        check("닉네임 변경 + 스타일 비우면 null", renamed.getNickname().equals("새이름" + stamp)
+                && renamed.getRideStyle() == null);
+        check("세션의 닉네임도 바뀜", ("새이름" + stamp).equals(app.getSession().getMember().getNickname()));
+
+        expectFail("현재 비밀번호 틀림", () -> app.changePassword("wrong999", "newpass12", "newpass12"), "현재 비밀번호");
+        expectFail("새 비밀번호 확인 불일치", () -> app.changePassword("abc12345", "newpass12", "newpass13"), "일치");
+        expectFail("새 비밀번호 규칙 위반(숫자 없음)", () -> app.changePassword("abc12345", "onlyletters", "onlyletters"),
+                "영문과 숫자");
+        app.changePassword("abc12345", "newpass12", "newpass12");
+        expectFail("바꾼 뒤 옛 비밀번호로 로그인", () -> new AppService().login(email, "abc12345"), "올바르지");
+        check("새 비밀번호로 로그인", new AppService().login(email, "newpass12") != null);
+    }
+
     // ------------------------------------------------------------------
+
+    /** 신고 사유를 DB 에서 직접 읽어 확인 */
+    private static String reportReason(long matchId, long reportedId) throws Exception {
+        String sql = "SELECT reason FROM report WHERE match_id = ? AND reported_id = ?";
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setLong(1, matchId);
+            ps.setLong(2, reportedId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
 
     private static boolean allGender(List<CandidateView> list, String gender) throws Exception {
         for (CandidateView c : list) {

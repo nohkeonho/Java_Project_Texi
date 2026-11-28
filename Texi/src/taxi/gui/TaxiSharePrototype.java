@@ -30,14 +30,9 @@ public class TaxiSharePrototype extends JFrame {
     private String currentDestination = "천안터미널";
     private int currentPaidFare = 6000;
 
-    // 계정 및 프로필 상태값
-    // [통합 3단계] 로그인은 이제 DB(AppService)로 한다. 아래 값들은 프로필 화면(ProfilePanel)이
-    //              아직 읽고 있어서, 로그인할 때 DB 의 회원 정보로 채워 둔다. (통합 6단계에서 정리 예정)
-    private String registeredUserId = "";
-    private String registeredUserPw = "";
-    private String registeredGender = "남성";
-    private String registeredStyle = "";
-    private boolean locationConsent = true;
+    // 로그인 여부 (회원 정보 자체는 AppService 의 Session 이 들고 있다)
+    // [통합 6단계] 예전의 registeredUserId / registeredUserPw(비밀번호 원문!) 등은 지웠다.
+    //              프로필 화면이 DB 에서 직접 읽기 때문에 화면 쪽에 복사본을 둘 필요가 없다.
     private boolean isLoggedIn = false;
 
     public TaxiSharePrototype() {
@@ -53,16 +48,13 @@ public class TaxiSharePrototype extends JFrame {
 
         addScreen(new LoginPanel(this), "LOGIN");
         // 회원가입 화면은 입력칸이 많아 창보다 길어서, 세로 스크롤이 되게 감싼다
-        JScrollPane signupScroll = new JScrollPane(new SignupPanel(this),
-                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
-        signupScroll.setBorder(null);
-        signupScroll.getVerticalScrollBar().setUnitIncrement(16);   // 마우스 휠 한 번에 조금 더 많이 내려가게
-        addScreen(signupScroll, "SIGNUP");
+        addScreen(createScroll(new SignupPanel(this)), "SIGNUP");
         addScreen(homePanel, "HOME");
         addScreen(new CallTaxiPanel(this), "CALL");
         addScreen(new MatchingResultPanel(this), "MATCHING");
         addScreen(new PaymentCompletePanel(this), "PAYMENT");
-        addScreen(new ProfilePanel(this), "PROFILE");
+        // 프로필 화면도 비밀번호 변경 칸까지 있어 창보다 길어서 스크롤로 감싼다
+        addScreen(createScroll(new ProfilePanel(this)), "PROFILE");
 
         add(mainContainer);
         cardLayout.show(mainContainer, "LOGIN");
@@ -75,60 +67,26 @@ public class TaxiSharePrototype extends JFrame {
         }
     }
 
-    public void registerAccount(String userId, String password) {
-        registerAccount(userId, password, this.registeredGender, this.registeredStyle, this.locationConsent);
-    }
-
-    public void registerAccount(String userId, String password, String gender, String style, boolean locationConsent) {
-        this.registeredUserId = userId;
-        this.registeredUserPw = password;
-        if (gender != null && !gender.isEmpty()) {
-            this.registeredGender = gender;
-        }
-        this.registeredStyle = (style != null) ? style : "";
-        this.locationConsent = locationConsent;
-    }
-
     /**
      * 로그인에 성공했을 때 LoginPanel 이 부른다.
-     * 홈 화면 인사말을 닉네임으로 바꾸고, 프로필 화면용 값을 채운 뒤 홈으로 이동한다.
+     * 홈 화면 인사말을 닉네임으로 바꾼 뒤 홈으로 이동한다.
      */
-    public void onLoginSuccess(Member member, String password) {
-        this.registeredUserId = member.getEmail();
-        this.registeredUserPw = password;   // 프로필 화면이 아직 이 값을 읽는다 (통합 6단계에서 제거 예정)
-        this.registeredGender = "F".equals(member.getGender()) ? "여성" : "남성";
+    public void onLoginSuccess(Member member) {
         this.isLoggedIn = true;
-        homePanel.setUserGreeting(member.getNickname());
+        updateGreeting(member.getNickname());
         showScreen("HOME");
+    }
+
+    /** 홈 화면 인사말 바꾸기 (프로필에서 닉네임을 바꿨을 때도 부른다) */
+    public void updateGreeting(String nickname) {
+        homePanel.setUserGreeting(nickname);
     }
 
     /** 로그아웃: 로그인 정보를 지우고 로그인 화면으로 */
     public void logout() {
         AppService.getInstance().logout();
         this.isLoggedIn = false;
-        this.registeredUserId = "";
-        this.registeredUserPw = "";
         showScreen("LOGIN");
-    }
-
-    public String getRegisteredUserId() {
-        return registeredUserId;
-    }
-
-    public String getRegisteredUserPw() {
-        return registeredUserPw;
-    }
-
-    public String getRegisteredGender() {
-        return registeredGender;
-    }
-
-    public String getRegisteredStyle() {
-        return registeredStyle;
-    }
-
-    public boolean isLocationConsent() {
-        return locationConsent;
     }
 
     public boolean isLoggedIn() {
@@ -145,6 +103,15 @@ public class TaxiSharePrototype extends JFrame {
         } else {
             showScreen("LOGIN");
         }
+    }
+
+    /** 창보다 긴 화면을 세로 스크롤로 감싼다 (회원가입, 프로필) */
+    private static JScrollPane createScroll(JPanel panel) {
+        JScrollPane scroll = new JScrollPane(panel,
+                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(null);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);   // 마우스 휠 한 번에 조금 더 많이 내려가게
+        return scroll;
     }
 
     private void addScreen(Component screen, String name) {

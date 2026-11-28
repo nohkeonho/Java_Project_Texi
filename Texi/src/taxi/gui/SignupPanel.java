@@ -231,10 +231,11 @@ public class SignupPanel extends JPanel {
             String gender = maleCheck.isSelected() ? "M" : "F";
             boolean agreedPrivacy = privacyCheckBox.isSelected();
             boolean agreedLocation = locationCheckBox.isSelected();
-            // TODO(통합 6단계): 동승 스타일(styleArea)은 아직 DB 에 저장하지 않는다. 프로필 화면 연결 때 함께 저장 예정.
+            // 안내 문구(placeholder)가 그대로 있으면 입력하지 않은 것으로 본다
+            String rideStyle = styleArea.getText().equals(STYLE_PLACEHOLDER) ? "" : styleArea.getText();
 
             BackgroundTask.run(this, submitBtn,
-                    () -> app.signUp(newId, newPw, newPwConfirm, nickname, gender, agreedPrivacy, agreedLocation),
+                    () -> app.signUp(newId, newPw, newPwConfirm, nickname, gender, rideStyle, agreedPrivacy, agreedLocation),
                     memberId -> {
                         JOptionPane.showMessageDialog(
                                 this,
