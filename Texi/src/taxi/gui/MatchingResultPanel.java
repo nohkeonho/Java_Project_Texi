@@ -205,7 +205,14 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
                 },
                 () -> {
                     searching = false;
-                    showFailed();
+                    // 요청이 만료·취소되어 진행 중인 호출이 없어졌으면 호출 화면으로 돌아간다
+                    // (안내창은 BackgroundTask 가 이미 보여 줬다)
+                    if (app.getSession().getRequestId() == null) {
+                        stopRetryTimer();
+                        mainFrameRef.showScreen("CALL");
+                    } else {
+                        showFailed();
+                    }
                 });
     }
 

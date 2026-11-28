@@ -67,11 +67,9 @@ public final class BackgroundTask {
                     onSuccess.accept(get());
                 } catch (ExecutionException e) {
                     Throwable cause = e.getCause();
-                    String message = (cause instanceof AppException)
-                            ? cause.getMessage()
-                            : "예상하지 못한 오류가 발생했습니다: " + cause;
+                    String message = ErrorMessages.toUserMessage(cause);
                     if (!(cause instanceof AppException)) {
-                        cause.printStackTrace();   // 개발 중 원인 확인용
+                        cause.printStackTrace();   // 개발 중 원인 확인용 (사용자에게는 짧은 안내만)
                     }
                     JOptionPane.showMessageDialog(parent, message, "안내", JOptionPane.WARNING_MESSAGE);
                     if (onError != null) {

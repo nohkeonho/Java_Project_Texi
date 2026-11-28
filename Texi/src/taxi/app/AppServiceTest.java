@@ -33,6 +33,7 @@ public class AppServiceTest {
             blockedAccounts();
             signUpFlow();
             profileFlow();
+            requestStateFlow();
         } catch (Exception e) {
             System.out.println("예상하지 못한 오류로 테스트를 끝까지 진행하지 못했습니다: " + e);
             e.printStackTrace();
@@ -193,6 +194,62 @@ public class AppServiceTest {
         app.changePassword("abc12345", "newpass12", "newpass12");
         expectFail("바꾼 뒤 옛 비밀번호로 로그인", () -> new AppService().login(email, "abc12345"), "올바르지");
         check("새 비밀번호로 로그인", new AppService().login(email, "newpass12") != null);
+    }
+
+    /** 8단계: 요청 만료, 다른 사람이 먼저 매칭한 경우, 로그아웃 시 호출 취소 */
+    private static void requestStateFlow() throws Exception {
+        System.out.println("\n===== 6. 요청 상태 (만료·먼저 매칭됨·로그아웃) =====");
+        String stamp = String.valueOf(System.currentTimeMillis() % 100000);
+
+        // (1) 만료: 출발 가능 시간이 지난 요청 → 만료 처리 → 매칭 찾기에서 안내
+        AppService a = newMember("ex" + stamp, "만료" + stamp);
+        long expiredId = a.requestRide("선문대학교", "천안아산역", 1);
+        execute("UPDATE ride_request SET depart_from = NOW() - INTERVAL 40 MINUTE, "
+                + "depart_until = NOW() - INTERVAL 10 MINUTE WHERE request_id = " + expiredId);
+        check("만료 처리 1건 이상", a.expireOldRequests() >= 1);
+        expectFail("만료된 요청으로 매칭 찾기", a::findMatch, "만료");
+        check("만료되면 진행 중 호출 정보 비움", a.getSession().getRequestId() == null);
+
+        // (2) 다른 사람이 먼저 나를 넣어 매칭: B 가 매칭을 찾으면 A 도 같은 매칭을 보게 된다
+        AppService first = newMember("fa" + stamp, "먼저" + stamp);
+        first.requestRide("선문대학교", "천안아산역", 1);
+        AppService second = newMember("fb" + stamp, "나중" + stamp);
+        second.requestRide("선문대학교", "천안아산역", 1);
+        MatchView bySecond = second.findMatch();
+        check("나중에 호출한 사람이 매칭 생성", bySecond != null);
+        MatchView seenByFirst = first.findMatch();
+        check("먼저 호출한 사람도 같은 매칭을 받음 (계속 '찾는 중' 에 머물지 않음)",
+                seenByFirst != null && bySecond != null && seenByFirst.getMatchId() == bySecond.getMatchId());
+
+        // (3) 로그아웃하면 대기 중인 호출 취소
+        AppService c = newMember("lo" + stamp, "로그" + stamp);
+        long waitingId = c.requestRide("선문대학교", "천안역", 1);
+        c.logout();
+        check("로그아웃하면 대기 중 호출은 CANCELLED", "CANCELLED".equals(queryString(
+                "SELECT status FROM ride_request WHERE request_id = " + waitingId)));
+    }
+
+    /** 테스트용 남성 회원을 만들고 로그인한 AppService 를 돌려준다 */
+    private static AppService newMember(String id, String nickname) throws Exception {
+        AppService app = new AppService();
+        app.signUp(id + "@sunmoon.test", "abc12345", "abc12345", nickname, "M", true, true);
+        app.login(id + "@sunmoon.test", "abc12345");
+        return app;
+    }
+
+    private static void execute(String sql) throws Exception {
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.executeUpdate();
+        }
+    }
+
+    private static String queryString(String sql) throws Exception {
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            return rs.next() ? rs.getString(1) : null;
+        }
     }
 
     // ------------------------------------------------------------------

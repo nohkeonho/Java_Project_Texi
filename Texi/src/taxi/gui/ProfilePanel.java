@@ -127,6 +127,25 @@ public class ProfilePanel extends JPanel implements ScreenListener {
         saveBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
         saveBtn.addActionListener(e -> save());
         add(saveBtn);
+        add(Box.createVerticalStrut(16));
+
+        // 로그아웃 (통합 8단계) - 실수로 누르는 것을 막으려고 눈에 덜 띄는 글자 링크 + 확인창
+        JLabel logoutLink = UIComponents.createLabel("<html><u>로그아웃</u></html>", 13, Font.PLAIN,
+                TaxiSharePrototype.TEXT_GRAY);
+        logoutLink.setAlignmentX(Component.CENTER_ALIGNMENT);
+        logoutLink.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        logoutLink.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                int answer = JOptionPane.showConfirmDialog(ProfilePanel.this,
+                        "로그아웃할까요?", "로그아웃", JOptionPane.YES_NO_OPTION);
+                if (answer == JOptionPane.YES_OPTION) {
+                    clearPasswordFields();
+                    mainFrameRef.logout();
+                }
+            }
+        });
+        add(logoutLink);
     }
 
     // =================================================================

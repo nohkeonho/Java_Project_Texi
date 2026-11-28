@@ -162,7 +162,20 @@ public class AppService {
         }
     }
 
+    /**
+     * 로그아웃. 아직 대기 중인 호출이 있으면 취소한다.
+     * (그대로 두면 로그아웃한 사람이 다른 사람과 매칭되어 상대방이 하염없이 기다리게 된다)
+     */
     public void logout() {
+        Long requestId = session.getRequestId();
+        if (requestId != null && session.getMatchId() == null) {
+            try {
+                requestDAO.cancel(requestId);   // 이미 매칭·만료된 요청이면 아무 일도 안 일어난다
+            } catch (SQLException e) {
+                // 로그아웃은 막지 않는다. 남은 요청은 만료 타이머가 정리한다.
+                System.err.println("[로그아웃] 대기 중인 호출 취소 실패: " + e.getMessage());
+            }
+        }
         session.clear();
     }
 
@@ -295,6 +308,10 @@ public class AppService {
         }
         try {
             RideRequest me = requestDAO.findById(myRequestId);
+            MatchView already = checkMyRequestState(me);
+            if (already != null) {
+                return already;
+            }
             List<RideRequest> candidates = requestDAO.findCandidates(myRequestId);
             if (candidates.isEmpty()) {
                 return null;
@@ -503,6 +520,35 @@ public class AppService {
             return ratingDAO.findSummary(session.getMemberId());
         } catch (SQLException e) {
             throw AppException.db(e);
+        }
+    }
+
+    /**
+     * 매칭을 찾기 전에 내 요청 상태를 확인한다.
+     *  - WAITING   : 그대로 매칭을 찾는다 (null 반환)
+     *  - MATCHED   : 다른 사람이 먼저 매칭을 찾으면서 나를 넣은 경우 → 그 매칭을 돌려준다
+     *  - EXPIRED   : 출발 가능 시간(30분)이 지나 만료됨 → 다시 호출하라고 안내
+     *  - CANCELLED : 취소됨 → 다시 호출하라고 안내
+     */
+    private MatchView checkMyRequestState(RideRequest me) throws SQLException, AppException {
+        switch (me.getStatus()) {
+            case WAITING:
+                return null;
+            case MATCHED: {
+                RideMatch match = matchDAO.findLatestByRequestId(me.getRequestId());
+                if (match == null) {
+                    return null;
+                }
+                session.setMatchId(match.getMatchId());
+                return loadMatchView(match.getMatchId());
+            }
+            case EXPIRED:
+                session.clearRide();
+                throw new AppException("호출한 지 " + DEPART_WINDOW_MINUTES
+                        + "분이 지나 요청이 만료되었습니다. 다시 호출해 주세요.");
+            default:
+                session.clearRide();
+                throw new AppException("취소된 호출입니다. 다시 호출해 주세요.");
         }
     }
 

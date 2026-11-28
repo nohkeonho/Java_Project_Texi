@@ -3,10 +3,14 @@ package taxi.gui;
 import javax.swing.*;
 import java.awt.*;
 
+import java.io.File;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 
 import taxi.app.AppService;
+import taxi.db.DBConnection;
 import taxi.model.Member;
 
 public class TaxiSharePrototype extends JFrame {
@@ -59,12 +63,107 @@ public class TaxiSharePrototype extends JFrame {
         add(mainContainer);
         cardLayout.show(mainContainer, "LOGIN");
 
-        try {
-            ImageIcon icon = new ImageIcon("C:/Temp2/taxi_icon.png");
-            setIconImage(icon.getImage());
-        } catch (Exception e) {
-            System.out.println("아이콘을 불러오지 못했습니다: " + e.getMessage());
+        loadWindowIcon();
+        startExpireTimer();
+    }
+
+    // =================================================================
+    // [통합 8단계] 창 아이콘 · 요청 만료 타이머 · 시작할 때 DB 확인
+    // =================================================================
+
+    /** 창 아이콘 파일: 프로그램을 실행하는 폴더(Texi 프로젝트 폴더)에서 찾는다. */
+    private static final String ICON_FILE = "taxi_icon.png";
+
+    /**
+     * 창 아이콘. 예전에는 "C:/Temp2/taxi_icon.png" 처럼 한 사람의 PC 경로를 직접 적어서
+     * 다른 PC 에서는 아이콘이 안 나왔다. 이제 프로젝트 폴더에 파일이 있으면 쓰고, 없으면 기본 아이콘을 쓴다.
+     */
+    private void loadWindowIcon() {
+        File file = new File(ICON_FILE);
+        if (file.isFile()) {
+            setIconImage(new ImageIcon(file.getPath()).getImage());
         }
+    }
+
+    /** 만료 타이머 간격: 1분 */
+    private static final int EXPIRE_INTERVAL_MS = 60_000;
+    private boolean expireRunning = false;   // 이전 만료 작업이 아직 안 끝났으면 겹쳐서 돌리지 않는다
+
+    /**
+     * 출발 가능 시간(30분)이 지난 대기 요청을 1분마다 "만료" 로 바꾼다. (계획서 2주차 서버 A: 요청 만료 처리)
+     * → 앱을 끄고 나간 사람의 요청이 다른 사람과 계속 매칭되는 것을 막는다.
+     *
+     * javax.swing.Timer 는 EDT 에서 실행되므로, DB 작업은 SwingWorker 로 넘겨서 화면이 멈추지 않게 한다.
+     * 만료 처리는 사용자가 신경 쓸 일이 아니라서, 실패해도 알림창 없이 Console 에만 남긴다.
+     */
+    private void startExpireTimer() {
+        Timer timer = new Timer(EXPIRE_INTERVAL_MS, e -> expireOldRequests());
+        timer.setInitialDelay(0);   // 프로그램을 켜자마자 한 번 정리
+        timer.start();
+    }
+
+    private void expireOldRequests() {
+        if (expireRunning) {
+            return;
+        }
+        expireRunning = true;
+        new SwingWorker<Integer, Void>() {
+            @Override
+            protected Integer doInBackground() throws Exception {
+                return AppService.getInstance().expireOldRequests();
+            }
+
+            @Override
+            protected void done() {
+                expireRunning = false;
+                try {
+                    int count = get();
+                    if (count > 0) {
+                        System.out.println("[만료 타이머] 시간이 지난 대기 요청 " + count + "건을 만료 처리했습니다.");
+                    }
+                } catch (java.util.concurrent.ExecutionException e) {
+                    System.err.println("[만료 타이머] 실패: " + e.getCause().getMessage());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }.execute();
+    }
+
+    /**
+     * 프로그램을 켜자마자 DB 에 연결되는지 확인한다.
+     * 로그인 버튼을 누른 뒤에야 "DB 오류" 를 보는 것보다, 처음에 무엇을 고쳐야 하는지 알려 주는 편이 낫다.
+     */
+    private void checkDatabaseOnStartup() {
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() {
+                try (Connection con = DBConnection.getConnection()) {
+                    return null;   // 문제 없음
+                } catch (SQLException e) {
+                    System.err.println("[시작 확인] DB 연결 실패: " + e.getMessage());
+                    return "MySQL 에 연결하지 못했습니다.\n"
+                            + "· MySQL 서버가 켜져 있는지\n"
+                            + "· db.properties 의 주소·아이디·비밀번호가 맞는지 확인해 주세요.\n\n"
+                            + "(DB 를 고친 뒤 다시 로그인하면 됩니다)";
+                } catch (ExceptionInInitializerError | NoClassDefFoundError e) {
+                    return ErrorMessages.toUserMessage(e);
+                }
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    String problem = get();
+                    if (problem != null) {
+                        JOptionPane.showMessageDialog(TaxiSharePrototype.this, problem,
+                                "시작 확인", JOptionPane.WARNING_MESSAGE);
+                    }
+                } catch (Exception ignore) {
+                    // 확인 작업 자체의 오류는 무시 (로그인할 때 다시 안내된다)
+                }
+            }
+        }.execute();
     }
 
     /**
@@ -150,8 +249,24 @@ public class TaxiSharePrototype extends JFrame {
     }
 
     public static void main(String[] args) {
+        installUncaughtExceptionHandler();
         SwingUtilities.invokeLater(() -> {
-            new TaxiSharePrototype().setVisible(true);
+            TaxiSharePrototype frame = new TaxiSharePrototype();
+            frame.setVisible(true);
+            frame.checkDatabaseOnStartup();
+        });
+    }
+
+    /**
+     * 어디에서도 잡지 않은 예외(버튼 이벤트 안에서 난 NullPointerException 등)를 마지막으로 받는 곳.
+     * 이게 없으면 Console 에만 빨간 글씨가 찍히고 화면에서는 아무 반응이 없어서 사용자는 멈춘 줄 안다.
+     */
+    private static void installUncaughtExceptionHandler() {
+        Thread.setDefaultUncaughtExceptionHandler((thread, e) -> {
+            e.printStackTrace();
+            SwingUtilities.invokeLater(() ->
+                    JOptionPane.showMessageDialog(null, ErrorMessages.toUserMessage(e), "오류",
+                            JOptionPane.ERROR_MESSAGE));
         });
     }
 }
