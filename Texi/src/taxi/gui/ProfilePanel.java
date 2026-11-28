@@ -132,7 +132,6 @@ public class ProfilePanel extends JPanel implements ScreenListener {
         // 로그아웃 (통합 8단계) - 실수로 누르는 것을 막으려고 눈에 덜 띄는 글자 링크 + 확인창
         JLabel logoutLink = UIComponents.createLabel("<html><u>로그아웃</u></html>", 13, Font.PLAIN,
                 TaxiSharePrototype.TEXT_GRAY);
-        logoutLink.setAlignmentX(Component.CENTER_ALIGNMENT);
         logoutLink.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         logoutLink.addMouseListener(new MouseAdapter() {
             @Override
@@ -145,7 +144,14 @@ public class ProfilePanel extends JPanel implements ScreenListener {
                 }
             }
         });
-        add(logoutLink);
+        // BoxLayout 에서 라벨 하나만 가운데 두면 다른 칸들과 정렬 기준이 섞여 왼쪽으로 붙기 때문에,
+        // 가운데 정렬(FlowLayout.CENTER) 패널로 한 번 감싼다
+        JPanel logoutRow = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+        logoutRow.setOpaque(false);
+        logoutRow.setMaximumSize(new Dimension(350, 24));
+        logoutRow.setAlignmentX(Component.CENTER_ALIGNMENT);
+        logoutRow.add(logoutLink);
+        add(logoutRow);
     }
 
     // =================================================================
