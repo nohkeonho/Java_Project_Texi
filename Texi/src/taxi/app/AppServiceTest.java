@@ -1,0 +1,183 @@
+package taxi.app;
+
+import java.util.List;
+
+import taxi.dao.MemberDAO;
+import taxi.model.Member;
+import taxi.model.RideMatch;
+
+/**
+ * 통합 2단계 확인용 테스트: 화면 없이 AppService 만으로 앱 전체 흐름이 도는지 본다.
+ *   로그인 → 호출 → 후보 미리보기(평점 반영) → 매칭(알고리즘) → 수락 → 완료(결제 금액) → 평점·신고
+ *
+ * [실행 전] MySQL 에서 integration_seed.sql 을 실행해 DB 를 초기 상태로 만들 것.
+ *          (이 테스트는 DB 를 바꾸므로, 다시 돌릴 때도 시드 파일부터 다시 실행)
+ * 마지막 줄이 "결과: 통과 N개 / 실패 0개" 면 정상이다.
+ */
+public class AppServiceTest {
+
+    private static int passCount = 0;
+    private static int failCount = 0;
+    private static final MemberDAO memberDAO = new MemberDAO();
+
+    public static void main(String[] args) {
+        try {
+            femaleFlow();
+            maleFlow();
+            blockedAccounts();
+            signUpFlow();
+        } catch (Exception e) {
+            System.out.println("예상하지 못한 오류로 테스트를 끝까지 진행하지 못했습니다: " + e);
+            e.printStackTrace();
+            failCount++;
+        }
+        System.out.println();
+        System.out.println("결과: 통과 " + passCount + "개 / 실패 " + failCount + "개");
+    }
+
+    /** 이토 미나미(여성)가 선문대학교 → 천안터미널 호출 → 끝까지 */
+    private static void femaleFlow() throws Exception {
+        System.out.println("===== 1. 이토 미나미 : 호출부터 평점·신고까지 =====");
+        AppService app = new AppService();
+        app.login("minami@sunmoon.test", "test1234");
+        check("로그인", app.getSession().isLoggedIn());
+        check("경고 문구 없음 (신고받은 적 없음)", app.getLoginNotice() == null);
+
+        long requestId = app.requestRide("선문대학교", "천안터미널", 1);   // 별명으로 입력해도 찾아야 함
+        check("호출 저장 (요청 " + requestId + ")", requestId > 0);
+
+        List<CandidateView> candidates = app.previewCandidates();
+        System.out.println("  후보 (점수 높은 순):");
+        for (CandidateView c : candidates) {
+            System.out.println("    " + c);
+        }
+        check("후보는 여성 3명 (이예빈·윤서연·김가영)", candidates.size() == 3 && allGender(candidates, "F"));
+        check("평점 높은 이예빈이 1등", "이예빈".equals(candidates.get(0).getNickname()));
+        check("평점 낮은 김가영이 꼴등", "김가영".equals(candidates.get(2).getNickname()));
+
+        MatchView match = app.findMatch();
+        System.out.println("  " + match);
+        check("매칭 성공", match != null);
+        check("매칭된 사람이 모두 여성", allRidersGender(match, "F"));
+        check("상태: 매칭됨(수락 대기)", match.getStatus() == RideMatch.Status.PROPOSED);
+        check("가상 회원(동승자)은 자동 수락", match.getPartners().stream().allMatch(MatchView.Rider::isAccepted));
+        check("분담금 합계 = 총 요금",
+                match.getRiders().stream().mapToInt(MatchView.Rider::getFareShare).sum() == match.getTotalFare());
+
+        match = app.acceptMatch();
+        check("내가 수락하면 탑승중", match.getStatus() == RideMatch.Status.CONFIRMED);
+
+        match = app.completeRide();
+        check("완료 처리, 내 결제 금액 " + match.getMyFare() + "원", match.getStatus() == RideMatch.Status.COMPLETED
+                && match.getMyFare() > 0);
+
+        MatchView.Rider partner = match.getPartners().get(0);
+        check(partner.getNickname() + " 에게 평점 5점", app.rate(partner.getMemberId(), 5));
+        check("평점 미선택(null)은 저장 안 함", !app.rate(partner.getMemberId(), null));
+        check(partner.getNickname() + " 신고 저장", app.report(partner.getMemberId(), "통합 테스트 신고입니다."));
+        try {
+            app.rate(partner.getMemberId(), 4);
+            check("같은 사람 두 번 평점은 거절", false);
+        } catch (AppException e) {
+            check("같은 사람 두 번 평점은 거절 (" + e.getMessage() + ")", true);
+        }
+        app.finishRide();
+        check("끝나면 진행 중 정보 비움", app.getSession().getMatchId() == null);
+    }
+
+    /** 노건호(남성) 호출 → 남성 후보끼리만, 평점 순서 */
+    private static void maleFlow() throws Exception {
+        System.out.println("\n===== 2. 노건호 : 남성끼리만 매칭 =====");
+        AppService app = new AppService();
+        app.login("geonho@sunmoon.test", "test1234");
+        app.requestRide("선문대학교 정문 앞", "천안종합버스터미널 앞", 1);
+
+        List<CandidateView> candidates = app.previewCandidates();
+        for (CandidateView c : candidates) {
+            System.out.println("    " + c);
+        }
+        check("후보는 남성 2명 (최민준·한지훈)", candidates.size() == 2 && allGender(candidates, "M"));
+        check("평점 높은 최민준이 1등", "최민준".equals(candidates.get(0).getNickname()));
+
+        MatchView match = app.findMatch();
+        System.out.println("  " + match);
+        check("매칭된 사람이 모두 남성", match != null && allRidersGender(match, "M"));
+    }
+
+    /** 정지·탈퇴·위치 미동의·잘못된 장소 */
+    private static void blockedAccounts() throws Exception {
+        System.out.println("\n===== 3. 막혀야 하는 경우 =====");
+        AppService app = new AppService();
+        expectFail("정지 회원(정원이) 로그인", () -> app.login("wonyi@sunmoon.test", "test1234"), "정지");
+        expectFail("탈퇴 회원(강도현) 로그인", () -> app.login("dohyun@sunmoon.test", "test1234"), "탈퇴");
+
+        app.login("kyungeun@sunmoon.test", "test1234");
+        String notice = app.getLoginNotice();
+        check("경고 대상(진경은) 로그인 시 안내: " + notice, notice != null);
+        expectFail("없는 장소로 호출", () -> app.requestRide("부산역", "천안터미널", 1), "찾을 수 없습니다");
+        expectFail("로그인 없이 호출", () -> new AppService().requestRide("선문대학교", "천안터미널", 1), "로그인");
+    }
+
+    /** 새 회원가입 → 동의 저장 → 바로 호출 가능 */
+    private static void signUpFlow() throws Exception {
+        System.out.println("\n===== 4. 회원가입 =====");
+        AppService app = new AppService();
+        String stamp = String.valueOf(System.currentTimeMillis() % 100000);
+        String email = "new" + stamp + "@sunmoon.test";
+
+        expectFail("위치정보 미동의 가입은 차단",
+                () -> app.signUp(email, "abc12345", "abc12345", "신규" + stamp, "F", true, false), "동의");
+        long id = app.signUp(email, "abc12345", "abc12345", "신규" + stamp, "F", true, true);
+        check("동의 후 가입 성공 (회원 " + id + ")", id > 0);
+        app.login(email, "abc12345");
+        check("가입한 계정으로 로그인 후 바로 호출 가능 (위치정보 동의 저장됨)",
+                app.requestRide("선문대학교", "천안터미널", 1) > 0);
+    }
+
+    // ------------------------------------------------------------------
+
+    private static boolean allGender(List<CandidateView> list, String gender) throws Exception {
+        for (CandidateView c : list) {
+            if (!gender.equals(memberDAO.findById(c.getMemberId()).getGender())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean allRidersGender(MatchView match, String gender) throws Exception {
+        for (MatchView.Rider r : match.getRiders()) {
+            Member m = memberDAO.findById(r.getMemberId());
+            if (!gender.equals(m.getGender())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @FunctionalInterface
+    private interface Action {
+        void run() throws Exception;
+    }
+
+    /** 실패해야 하는 동작: AppException 이 나고, 메시지에 keyword 가 들어 있으면 통과 */
+    private static void expectFail(String name, Action action, String keyword) {
+        try {
+            action.run();
+            check(name + " (막히지 않음!)", false);
+        } catch (AppException e) {
+            check(name + " → " + e.getMessage(), e.getMessage().contains(keyword));
+        } catch (Exception e) {
+            check(name + " (다른 오류: " + e + ")", false);
+        }
+    }
+
+    private static void check(String name, boolean ok) {
+        System.out.println((ok ? "[통과] " : "[실패] ") + name);
+        if (ok) {
+            passCount++;
+        } else {
+            failCount++;
+        }
+    }
+}

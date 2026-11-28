@@ -1,0 +1,586 @@
+package taxi.app;
+
+import java.sql.SQLException;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import Login_API.auth.AuthException;
+import Login_API.auth.AuthService;
+import Texi_signup.ConsentCheckResult;
+import Texi_signup.ConsentService;
+import taxi.algorithm.ScoreBasedMatcher;
+import taxi.algorithm.ScoreBasedMatcher.LatLng;
+import taxi.algorithm.ScoreBasedMatcher.MatchResult;
+import taxi.algorithm.ScoreBasedMatcher.StopType;
+import taxi.algorithm.ScoreBasedMatcher.UserRequest;
+import taxi.algorithm.ScoreBasedMatcher.Waypoint;
+import taxi.dao.MemberDAO;
+import taxi.dao.RatingDAO;
+import taxi.dao.RideMatchDAO;
+import taxi.dao.RideRequestDAO;
+import taxi.model.MatchMember;
+import taxi.model.Member;
+import taxi.model.PenaltyResult;
+import taxi.model.RatingSummary;
+import taxi.model.RideMatch;
+import taxi.model.RideRequest;
+import taxi.service.RatingService;
+import taxi.service.ReportPenaltyService;
+import taxi.service.ReportService;
+
+/**
+ * 화면(GUI)과 나머지(서버 B, 알고리즘)를 이어 주는 "창구" 클래스. (계획서의 서버 A 역할)
+ *
+ *   GUI 화면  ──메서드 호출──▶  AppService  ──▶  알고리즘 (ScoreBasedMatcher)
+ *                                         └──▶  서버 B (DAO·Service) ──▶ MySQL
+ *
+ * [화면에서 쓰는 법]
+ *   AppService app = AppService.getInstance();      // 프로그램 전체에서 하나만 쓴다
+ *   try {
+ *       app.login(id, pw);
+ *   } catch (AppException e) {
+ *       JOptionPane.showMessageDialog(this, e.getMessage());   // 오류 문구를 그대로 보여 주면 된다
+ *   }
+ *
+ * [주의] DB 를 쓰는 메서드는 시간이 걸릴 수 있다. 화면이 멈추지 않도록 SwingWorker 안에서 부르는 것을 권장한다.
+ */
+public class AppService {
+
+    /** 출발 가능 시간 범위: 지금부터 몇 분 뒤까지 출발할 수 있는지 */
+    public static final int DEPART_WINDOW_MINUTES = 30;
+
+    /** 우회 허용 비율: 혼자 갈 때보다 최대 몇 배까지 돌아가도 되는지 (알고리즘 기본값과 같음) */
+    private static final double MAX_DETOUR_RATIO = 1.3;
+
+    // ---- 싱글톤: 프로그램 전체에서 AppService(=로그인 상태)는 하나만 있어야 한다 ----
+    private static final AppService INSTANCE = new AppService();
+
+    public static AppService getInstance() {
+        return INSTANCE;
+    }
+
+    // ---- 사용하는 부품들 ----
+    private final AuthService authService = new AuthService();
+    private final MemberDAO memberDAO = new MemberDAO();
+    private final RideRequestDAO requestDAO = new RideRequestDAO();
+    private final RideMatchDAO matchDAO = new RideMatchDAO();
+    private final RatingDAO ratingDAO = new RatingDAO();
+    private final RatingService ratingService = new RatingService();
+    private final ReportService reportService = new ReportService();
+    private final ReportPenaltyService penaltyService = new ReportPenaltyService();
+    private final ScoreBasedMatcher matcher = new ScoreBasedMatcher();
+
+    private final Session session = new Session();
+
+    /** 테스트에서 새 객체를 만들 수 있도록 열어 둠. 화면에서는 getInstance() 를 쓸 것. */
+    AppService() {
+    }
+
+    public Session getSession() {
+        return session;
+    }
+
+    // =================================================================
+    // 1. 회원 (로그인 / 회원가입 / 로그아웃)
+    // =================================================================
+
+    /** 로그인. 성공하면 Session 에 회원이 저장된다. 정지·탈퇴 회원은 AppException. */
+    public Member login(String email, String password) throws AppException {
+        try {
+            Member m = authService.login(email, password);
+            session.clear();          // 이전 사람의 진행 중 합승 정보가 남지 않게
+            session.setMember(m);
+            return m;
+        } catch (AuthException e) {
+            throw new AppException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 로그인 직후 보여 줄 안내 문구. (예: "동승자 2명에게 신고를 받았습니다. ...")
+     * 보여 줄 게 없으면 null.
+     */
+    public String getLoginNotice() throws AppException {
+        requireLogin();
+        try {
+            PenaltyResult p = penaltyService.preview(session.getMemberId());
+            return (p == null) ? null : p.getMessage();
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    /**
+     * 회원가입. 개인정보·위치정보 동의를 먼저 검사하고, 가입 후 동의 시각을 저장한다.
+     *
+     * @param gender "M" 또는 "F" (화면의 "남성"/"여성" 을 바꿔서 넘길 것)
+     * @return 새 회원 번호
+     */
+    public long signUp(String email, String password, String passwordConfirm, String nickname, String gender,
+                       boolean privacyAgreed, boolean locationAgreed) throws AppException {
+        // 1) 필수 동의 확인 (계획서: 미동의 시 가입 차단)
+        ConsentCheckResult consent = ConsentCheckResult.check(privacyAgreed, locationAgreed);
+        if (!consent.isOk()) {
+            throw new AppException(consent.getMessage());
+        }
+        try {
+            // 2) 회원가입 (입력 검사·중복 검사·비밀번호 해시는 AuthService 가 한다)
+            long memberId = authService.signUp(email, password, passwordConfirm, nickname, gender);
+            // 3) 동의 시각 저장
+            ConsentService.afterSignup(memberId, privacyAgreed, locationAgreed);
+            return memberId;
+        } catch (AuthException e) {
+            throw new AppException(e.getMessage(), e);
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    public void logout() {
+        session.clear();
+    }
+
+    // =================================================================
+    // 2. 합승 호출 → 매칭
+    // =================================================================
+
+    /**
+     * 합승 호출. 지금부터 DEPART_WINDOW_MINUTES 분 안에 출발하는 요청을 저장한다.
+     *
+     * @param originName 출발지 이름 (예: "선문대학교") - PlaceDirectory 에 등록된 이름·별명
+     * @param destName   도착지 이름 (예: "천안터미널")
+     * @param passengers 본인 포함 인원 (1~3)
+     * @return 저장된 요청 번호
+     */
+    public long requestRide(String originName, String destName, int passengers) throws AppException {
+        requireLogin();
+        PlaceDirectory.Place origin = findPlace(originName, "출발지");
+        PlaceDirectory.Place dest = findPlace(destName, "도착지");
+
+        // 혼자 갈 때의 예상 거리·요금 (알고리즘의 계산식을 그대로 사용)
+        double soloKm = matcher.calculateDistanceKm(toLatLng(origin), toLatLng(dest));
+
+        LocalDateTime now = LocalDateTime.now().withNano(0);
+        RideRequest r = new RideRequest();
+        r.setMemberId(session.getMemberId());
+        r.setOriginName(origin.getName());
+        r.setOriginLat(origin.getLat());
+        r.setOriginLng(origin.getLng());
+        r.setDestName(dest.getName());
+        r.setDestLat(dest.getLat());
+        r.setDestLng(dest.getLng());
+        r.setPassengerCount(passengers);
+        r.setDepartFrom(now);
+        r.setDepartUntil(now.plusMinutes(DEPART_WINDOW_MINUTES));
+        r.setEstDistanceM((int) Math.round(soloKm * 1000));
+        r.setEstFare(matcher.estimateTaxiFare(soloKm));
+
+        try {
+            long requestId = requestDAO.insert(r);   // 정지 회원·위치 미동의·중복 요청은 여기서 막힌다
+            session.setRequestId(requestId);
+            session.setMatchId(null);
+            return requestId;
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new AppException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 매칭 후보 미리보기 (점수 높은 순).
+     * "평점이 매칭 점수에 반영되는지" 를 보여 주는 용도. 실제 매칭은 findMatch() 가 한다.
+     */
+    public List<CandidateView> previewCandidates() throws AppException {
+        long myRequestId = requireRequest();
+        try {
+            RideRequest me = requestDAO.findById(myRequestId);
+            List<RideRequest> candidates = requestDAO.findCandidates(myRequestId);
+            Map<Long, RatingSummary> ratings = loadRatings(me, candidates);
+
+            List<CandidateView> list = new ArrayList<>();
+            for (RideRequest c : candidates) {
+                // 나와 이 후보 둘만 묶었을 때 알고리즘 점수
+                List<UserRequest> pair = new ArrayList<>();
+                pair.add(toUserRequest(me, ratings, anchorTime(c)));   // 나를 기준(anchor)으로
+                pair.add(toUserRequest(c, ratings, null));
+                Double score = null;
+                for (MatchResult res : matcher.match(pair)) {
+                    if (res.users.size() == 2) {
+                        score = res.totalScore;
+                    }
+                }
+                RatingSummary s = ratings.get(c.getMemberId());
+                Member m = memberDAO.findById(c.getMemberId());
+                list.add(new CandidateView(c.getMemberId(), m.getNickname(), s.getAvgRating(),
+                        s.getRatingCount(), s.getRatingScore(), score));
+            }
+            // 매칭 점수 높은 순 (묶을 수 없는 후보는 맨 뒤)
+            list.sort(Comparator.comparing(CandidateView::getMatchScore,
+                    Comparator.nullsLast(Comparator.reverseOrder())));
+            return list;
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    /**
+     * 매칭 실행. 알고리즘으로 같이 탈 사람을 고르고 DB 에 저장한다.
+     *
+     *  1) 서버 B : 같은 성별·같은 시간대·자리 여유가 있는 후보 검색 (findCandidates)
+     *  2) 서버 B : 후보들의 평점 요약 조회 (평점 개수까지 반영한 보정 평점)
+     *  3) 알고리즘 : 점수 기반 매칭 (경로 겹침 40 + 우회 30 + 대기시간 20 + 평점 10)
+     *  4) 서버 B : 매칭 저장 (createMatch - 성별·인원·시간·분담금 합계를 한 번 더 검사)
+     *  5) 가상 회원(시뮬레이터·시드 데이터)은 사람이 누를 수 없으니 자동으로 수락 처리
+     *
+     * @return 매칭 결과. 같이 탈 사람이 없으면 null (화면에서 "매칭 실패/대기 중" 표시)
+     */
+    public MatchView findMatch() throws AppException {
+        long myRequestId = requireRequest();
+        if (session.getMatchId() != null) {
+            return getCurrentMatch();   // 이미 매칭됐으면 그 결과를 그대로 보여 준다
+        }
+        try {
+            RideRequest me = requestDAO.findById(myRequestId);
+            List<RideRequest> candidates = requestDAO.findCandidates(myRequestId);
+            if (candidates.isEmpty()) {
+                return null;
+            }
+            Map<Long, RatingSummary> ratings = loadRatings(me, candidates);
+
+            // 알고리즘 입력 만들기
+            // 알고리즘은 "가장 오래 기다린 요청" 을 기준(anchor)으로 그룹을 만든다.
+            // 내 요청을 기준으로 묶어야 하므로, 내 요청 시각을 가장 이른 시각으로 넣는다.
+            List<UserRequest> queue = new ArrayList<>();
+            Map<String, RideRequest> requestOfUser = new HashMap<>();
+            queue.add(toUserRequest(me, ratings, anchorTime(candidates.toArray(new RideRequest[0]))));
+            requestOfUser.put(userId(me), me);
+            for (RideRequest c : candidates) {
+                queue.add(toUserRequest(c, ratings, null));
+                requestOfUser.put(userId(c), c);
+            }
+
+            // 내가 들어 있는 그룹 찾기
+            MatchResult mine = null;
+            for (MatchResult res : matcher.match(queue)) {
+                for (UserRequest u : res.users) {
+                    if (u.userId.equals(userId(me))) {
+                        mine = res;
+                    }
+                }
+            }
+            if (mine == null) {
+                return null;   // 경로·우회 조건이 맞는 사람이 없음
+            }
+
+            // 알고리즘 결과(km 단위) → 서버 B 형식(m 단위)으로 바꿔서 저장
+            long matchId = saveMatch(mine, requestOfUser);
+            autoAcceptVirtualMembers(matchId);
+            session.setMatchId(matchId);
+            return getCurrentMatch();
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            // 예) 그 사이에 상대가 다른 사람과 매칭됨 → 다시 시도하면 된다
+            throw new AppException("매칭 중 문제가 생겼습니다: " + e.getMessage(), e);
+        }
+    }
+
+    /** 지금 진행 중인 매칭을 다시 읽어 온다. (상태가 바뀌었는지 확인할 때) 매칭이 없으면 null. */
+    public MatchView getCurrentMatch() throws AppException {
+        requireLogin();
+        if (session.getMatchId() == null) {
+            return null;
+        }
+        try {
+            return loadMatchView(session.getMatchId());
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    /** 매칭 제안 수락. 모두 수락하면 "탑승중" 이 된다. */
+    public MatchView acceptMatch() throws AppException {
+        return respond(MatchMember.Response.ACCEPTED);
+    }
+
+    /** 매칭 제안 거절. 매칭이 취소되고, 내 요청도 취소된다. (다시 호출하면 됨) */
+    public void rejectMatch() throws AppException {
+        respond(MatchMember.Response.REJECTED);
+        session.clearRide();
+    }
+
+    /** 내리기(탑승 완료). 완료되어야 결제 완료 화면·평점·신고로 넘어갈 수 있다. */
+    public MatchView completeRide() throws AppException {
+        Long matchId = requireMatch();
+        try {
+            if (!matchDAO.complete(matchId)) {
+                throw new AppException("탑승 중인 합승만 완료할 수 있습니다. (모두 수락했는지 확인해 주세요)");
+            }
+            return loadMatchView(matchId);
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    // =================================================================
+    // 3. 평점 · 신고 (완료된 합승에서만)
+    // =================================================================
+
+    /**
+     * 동승자에게 평점 주기.
+     * @param score 1~5. 고르지 않았으면 null 을 넘기면 저장하지 않고 false.
+     */
+    public boolean rate(long partnerId, Integer score) throws AppException {
+        Long matchId = requireMatch();
+        try {
+            return ratingService.submit(matchId, session.getMemberId(), partnerId, score);
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new AppException(e.getMessage(), e);
+        }
+    }
+
+    /**
+     * 동승자 신고. 내용이 비어 있으면 저장하지 않고 false.
+     * 저장되면 신고 누적 검사도 자동으로 된다. (서로 다른 3명 → 상대방 이용정지)
+     */
+    public boolean report(long partnerId, String detail) throws AppException {
+        Long matchId = requireMatch();
+        try {
+            return reportService.submit(matchId, session.getMemberId(), partnerId, detail);
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new AppException(e.getMessage(), e);
+        }
+    }
+
+    /** 평점·신고까지 끝나면 호출. 다음 호출을 할 수 있게 진행 중 정보를 비운다. */
+    public void finishRide() {
+        session.clearRide();
+    }
+
+    // =================================================================
+    // 4. 기타 (프로필 화면, 주기적 작업)
+    // =================================================================
+
+    /** 내 평점 요약 (프로필 화면용). */
+    public RatingSummary getMyRating() throws AppException {
+        requireLogin();
+        try {
+            return ratingDAO.findSummary(session.getMemberId());
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    /** 출발 시간이 지난 대기 요청을 만료 처리. 1분마다 javax.swing.Timer 로 부르면 된다. */
+    public int expireOldRequests() throws AppException {
+        try {
+            return requestDAO.expireOldRequests();
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    // =================================================================
+    // 내부 도우미 메서드
+    // =================================================================
+
+    private void requireLogin() throws AppException {
+        if (!session.isLoggedIn()) {
+            throw new AppException("로그인이 필요합니다.");
+        }
+    }
+
+    private long requireRequest() throws AppException {
+        requireLogin();
+        if (session.getRequestId() == null) {
+            throw new AppException("먼저 합승을 호출해 주세요.");
+        }
+        return session.getRequestId();
+    }
+
+    private Long requireMatch() throws AppException {
+        requireLogin();
+        if (session.getMatchId() == null) {
+            throw new AppException("진행 중인 합승이 없습니다.");
+        }
+        return session.getMatchId();
+    }
+
+    private PlaceDirectory.Place findPlace(String name, String label) throws AppException {
+        PlaceDirectory.Place p = PlaceDirectory.find(name);
+        if (p == null) {
+            throw new AppException(label + " '" + name + "' 을(를) 찾을 수 없습니다. 목록에 있는 장소를 입력해 주세요.");
+        }
+        return p;
+    }
+
+    /** 알고리즘은 사용자 ID 를 문자열로 쓰므로 회원 번호를 문자열로 바꿔서 쓴다. */
+    private static String userId(RideRequest r) {
+        return String.valueOf(r.getMemberId());
+    }
+
+    private static LatLng toLatLng(PlaceDirectory.Place p) {
+        return new LatLng(p.getLat(), p.getLng());
+    }
+
+    /**
+     * 내 요청을 그룹의 기준(anchor)으로 만들기 위한 시각: 후보들 중 가장 이른 요청보다 1초 앞.
+     * (아주 옛날 시각을 넣으면 알고리즘이 "엄청 오래 기다렸다" 고 보고 대기시간 점수를 부풀리기 때문에 1초만 앞당긴다)
+     */
+    private static long anchorTime(RideRequest... candidates) {
+        long earliest = System.currentTimeMillis();
+        for (RideRequest c : candidates) {
+            earliest = Math.min(earliest, toMillis(c.getCreatedAt()));
+        }
+        return earliest - 1000;
+    }
+
+    private static long toMillis(LocalDateTime t) {
+        return t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
+    }
+
+    /** 나와 후보들의 평점 요약을 SQL 한 번으로 가져온다. */
+    private Map<Long, RatingSummary> loadRatings(RideRequest me, List<RideRequest> candidates) throws SQLException {
+        List<Long> ids = new ArrayList<>();
+        ids.add(me.getMemberId());
+        for (RideRequest c : candidates) {
+            ids.add(c.getMemberId());
+        }
+        return ratingDAO.findSummaries(ids);
+    }
+
+    /**
+     * 서버 B 의 요청(RideRequest) → 알고리즘 입력(UserRequest) 변환.
+     *
+     * @param requestTimeOverride null 이면 요청을 만든 시각을 쓰고, 값이 있으면 그 시각으로 넣는다.
+     *                            (내 요청을 그룹의 기준으로 만들 때 사용)
+     */
+    private UserRequest toUserRequest(RideRequest r, Map<Long, RatingSummary> ratings, Long requestTimeOverride) {
+        RatingSummary s = ratings.get(r.getMemberId());
+        // 평균 평점 대신 "보정 평점" 을 넘긴다: 평점 1개짜리 5점보다 50개짜리 4.8점을 더 믿기 위해
+        double rating = (s == null) ? ScoreBasedMatcher.DEFAULT_NEW_USER_RATING : s.getAdjustedRating();
+        long requestTime = (requestTimeOverride != null) ? requestTimeOverride
+                : toMillis(r.getCreatedAt());
+        return new UserRequest(
+                userId(r),
+                r.getOriginName(), new LatLng(r.getOriginLat(), r.getOriginLng()),
+                r.getDestName(), new LatLng(r.getDestLat(), r.getDestLng()),
+                MAX_DETOUR_RATIO,
+                r.getPassengerCount(),
+                requestTime,
+                rating,
+                false);   // 정지 회원은 findCandidates 가 이미 빼 줬으므로 항상 false
+    }
+
+    /**
+     * 알고리즘 결과 → DB 저장.
+     *  - 거리: km → m (반올림)
+     *  - 탑승 순서: 알고리즘의 경유 순서(route)에서 PICKUP 이 나온 순서
+     *  - 하차 순서: 목적지가 모두 같아서 한 번에 내리지만, DB 는 서로 다른 번호를 요구하므로 탑승 순서와 같게 넣는다
+     *  - 각자 탄 거리: (우회율 × 혼자 갈 때 거리)
+     */
+    private long saveMatch(MatchResult res, Map<String, RideRequest> requestOfUser) throws SQLException {
+        RideMatch match = new RideMatch();
+        match.setMatchScore(res.totalScore);
+        match.setTotalDistanceM((int) Math.round(res.totalDistanceKm * 1000));
+        match.setTotalFare(res.totalFare);
+
+        List<MatchMember> members = new ArrayList<>();
+        int order = 1;
+        for (Waypoint w : res.route) {
+            if (w.type != StopType.PICKUP) {
+                continue;
+            }
+            RideRequest r = requestOfUser.get(w.userId);
+            UserRequest u = findUser(res, w.userId);
+            double soloKm = matcher.calculateDistanceKm(u.origin, u.destination);
+            double rideKm = soloKm * res.personalDetourRatios.getOrDefault(w.userId, 1.0);
+
+            MatchMember mm = new MatchMember();
+            mm.setRequestId(r.getRequestId());
+            mm.setMemberId(r.getMemberId());
+            mm.setPickupOrder(order);
+            mm.setDropoffOrder(order);
+            mm.setOwnDistanceM((int) Math.round(rideKm * 1000));
+            mm.setDetourM((int) Math.max(0, Math.round((rideKm - soloKm) * 1000)));
+            mm.setMatchScore(res.totalScore);
+            mm.setFareShare(res.fareSplit.get(w.userId));
+            members.add(mm);
+            order++;
+        }
+        return matchDAO.createMatch(match, members);
+    }
+
+    private static UserRequest findUser(MatchResult res, String userId) {
+        for (UserRequest u : res.users) {
+            if (u.userId.equals(userId)) {
+                return u;
+            }
+        }
+        throw new IllegalStateException("알고리즘 결과에 사용자 " + userId + " 가 없습니다.");
+    }
+
+    /** 가상 회원(is_virtual = 1)은 화면에서 수락 버튼을 누를 사람이 없으므로 자동으로 수락시킨다. (나는 제외) */
+    private void autoAcceptVirtualMembers(long matchId) throws SQLException {
+        long myId = session.getMemberId();
+        for (MatchMember mm : matchDAO.findMembersByMatchId(matchId)) {
+            if (mm.getMemberId() == myId) {
+                continue;
+            }
+            Member m = memberDAO.findById(mm.getMemberId());
+            if (m != null && m.isVirtual()) {
+                matchDAO.respond(mm.getMatchMemberId(), MatchMember.Response.ACCEPTED);
+            }
+        }
+    }
+
+    private MatchView respond(MatchMember.Response response) throws AppException {
+        Long matchId = requireMatch();
+        try {
+            for (MatchMember mm : matchDAO.findMembersByMatchId(matchId)) {
+                if (mm.getMemberId() == session.getMemberId()) {
+                    matchDAO.respond(mm.getMatchMemberId(), response);
+                    return loadMatchView(matchId);
+                }
+            }
+            throw new AppException("이 매칭의 참여자가 아닙니다.");
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new AppException(e.getMessage(), e);
+        }
+    }
+
+    /** DB 4개 테이블을 모아서 MatchView 하나로 만든다. */
+    private MatchView loadMatchView(long matchId) throws SQLException {
+        RideMatch match = matchDAO.findById(matchId);
+        if (match == null) {
+            return null;
+        }
+        List<MatchView.Rider> riders = new ArrayList<>();
+        String destination = "";
+        for (MatchMember mm : matchDAO.findMembersByMatchId(matchId)) {   // 탑승 순서대로 온다
+            Member m = memberDAO.findById(mm.getMemberId());
+            RideRequest r = requestDAO.findById(mm.getRequestId());
+            destination = r.getDestName();
+            riders.add(new MatchView.Rider(
+                    mm.getMemberId(), m.getNickname(), r.getOriginName(), mm.getPickupOrder(), mm.getFareShare(),
+                    session.isLoggedIn() && mm.getMemberId() == session.getMemberId(),
+                    mm.getResponse() == MatchMember.Response.ACCEPTED));
+        }
+        return new MatchView(matchId, match.getStatus(), destination,
+                match.getTotalFare() == null ? 0 : match.getTotalFare(),
+                match.getTotalDistanceM() == null ? 0 : match.getTotalDistanceM(),
+                match.getMatchScore(), riders);
+    }
+}
