@@ -43,3 +43,5 @@ Texi/db.properties
 Texi/map.properties
 Texi/map_test.png
 Texi/map_route_test.png
+# 성능 비교 실행 결과 (PerformanceComparison 을 돌릴 때마다 새로 생김)
+Texi/performance_result.csv
