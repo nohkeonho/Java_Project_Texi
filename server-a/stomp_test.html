@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>서버 A STOMP 테스트 (사용자 2명)</title>
+<!--
+  서버 A(server-a)를 실행한 뒤 이 파일을 브라우저로 열어서 테스트합니다.
+  - 왼쪽/오른쪽 칸이 각각 한 명의 사용자입니다. (브라우저 탭 하나로 두 사람 흉내)
+  - 각 칸은 서버에 따로 WebSocket 연결을 만들고, /sub/match/{userId} 를 구독합니다.
+  - 버튼을 누르면 /pub/match/request, /pub/match/cancel, /pub/match/status 로 메시지를 보냅니다.
+  STOMP 라이브러리(@stomp/stompjs)는 인터넷(CDN)에서 받아오므로 인터넷 연결이 필요합니다.
+-->
+<script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7/bundles/stomp.umd.min.js"></script>
+<style>
+  body { font-family: "Malgun Gothic", sans-serif; margin: 16px; background: #f5f6f8; }
+  .top { margin-bottom: 12px; }
+  .wrap { display: flex; gap: 16px; }
+  .user { flex: 1; background: #fff; border-radius: 8px; padding: 12px; box-shadow: 0 1px 3px #0002; }
+  label { display: inline-block; width: 70px; }
+  input, select { margin: 2px 0; }
+  button { margin: 4px 2px; padding: 4px 10px; }
+  .log { height: 320px; overflow-y: auto; background: #111; color: #9f9; font-size: 12px;
+         padding: 6px; white-space: pre-wrap; margin-top: 8px; }
+  .state { font-weight: bold; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="top">
+  서버 주소: <input id="url" size="30" value="ws://localhost:8080/ws">
+  <small>(서버 A의 WebSocketConfig 에서 정한 /ws 주소)</small>
+</div>
+<div class="wrap" id="wrap"></div>
+
+<script>
+// 출발지·도착지 예시 좌표 (시연 시나리오: 선문대학교 -> 천안터미널)
+const PLACES = {
+  "선문대학교":      [36.7990, 127.0750],
+  "선문대 정문 근처": [36.8000, 127.0752],   // 선문대에서 약 110m
+  "천안역":          [36.8100, 127.1470],   // 선문대에서 약 6.5km (출발지로 쓰면 매칭 안 돼야 함)
+  "천안터미널":      [36.8195, 127.1565],
+  "천안터미널 근처":  [36.8195, 127.1585],   // 터미널에서 약 180m
+};
+
+// 사용자 칸 하나를 만드는 함수. no = 1 또는 2
+function makeUser(no, defaultId, defaultStart, defaultEnd) {
+  const box = document.createElement("div");
+  box.className = "user";
+  const options = Object.keys(PLACES).map(p => `<option>${p}</option>`).join("");
+  box.innerHTML = `
+    <h3>사용자 ${no}</h3>
+    <label>아이디</label><input class="uid" value="${defaultId}"><br>
+    <label>출발</label><select class="start">${options}</select><br>
+    <label>도착</label><select class="end">${options}</select><br>
+    <label>인원</label><select class="pax"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+    <small>(4는 거절되는지 확인용)</small><br>
+    <button class="conn">연결</button>
+    <button class="req">호출</button>
+    <button class="cancel">대기 취소</button>
+    <button class="ride">탑승 시작</button>
+    <button class="done">하차 완료</button>
+    <button class="disc">연결 끊기</button>
+    <div class="state">상태: 연결 안 됨</div>
+    <div class="log"></div>`;
+  document.getElementById("wrap").appendChild(box);
+  box.querySelector(".start").value = defaultStart;
+  box.querySelector(".end").value = defaultEnd;
+
+  const $ = sel => box.querySelector(sel);
+  let client = null;     // STOMP 연결
+  let groupId = null;    // 매칭되면 서버가 알려 주는 그룹 번호 (상태 변경에 필요)
+
+  function log(text) {
+    const time = new Date().toLocaleTimeString();
+    $(".log").textContent += `[${time}] ${text}\n`;
+    $(".log").scrollTop = $(".log").scrollHeight;
+  }
+
+  function send(dest, body) {
+    if (!client || !client.connected) { log("먼저 [연결]을 누르세요."); return; }
+    client.publish({ destination: dest, body: JSON.stringify(body) });
+    log("보냄 " + dest + " " + JSON.stringify(body));
+  }
+
+  // 연결: 서버에 접속한 뒤 내 아이디 전용 주소를 구독
+  $(".conn").onclick = () => {
+    if (client && client.connected) { log("이미 연결됨"); return; }
+    const userId = $(".uid").value.trim();
+    client = new StompJs.Client({
+      brokerURL: document.getElementById("url").value,
+      reconnectDelay: 0,   // 테스트용이라 자동 재접속은 끔
+    });
+    client.onConnect = () => {
+      log("연결 성공. 구독: /sub/match/" + userId);
+      $(".state").textContent = "상태: 연결됨";
+      client.subscribe("/sub/match/" + userId, msg => {
+        const res = JSON.parse(msg.body);
+        if (res.groupId != null) groupId = res.groupId;
+        let line = `받음 [${res.status} / ${res.statusLabel}] ${res.message}`;
+        if (res.totalFare != null) {
+          line += `\n   그룹 ${res.groupId}, 함께 탄 사람 ${res.memberUserIds}, ` +
+                  `총 요금 ${res.totalFare}원, 1인 ${res.splitFare}원, 거리 ${res.distanceMeters}m`;
+        }
+        log(line);
+        $(".state").textContent = "상태: " + res.statusLabel;
+      });
+    };
+    client.onWebSocketClose = () => { $(".state").textContent = "상태: 연결 끊김"; log("연결 끊김"); };
+    client.onStompError = frame => log("STOMP 오류: " + frame.headers["message"]);
+    client.onWebSocketError = () => log("접속 실패. 서버 A가 켜져 있는지, 주소가 맞는지 확인하세요.");
+    client.activate();
+  };
+
+  // 호출: 출발·도착 좌표와 인원을 서버로 보냄 (출발 시간은 비우면 서버가 '지금'으로 채움)
+  $(".req").onclick = () => {
+    const s = PLACES[$(".start").value], e = PLACES[$(".end").value];
+    groupId = null;
+    send("/pub/match/request", {
+      userId: $(".uid").value.trim(),
+      departure: $(".start").value, destination: $(".end").value,
+      startLat: s[0], startLng: s[1], endLat: e[0], endLng: e[1],
+      passengerCount: Number($(".pax").value),
+    });
+  };
+  $(".cancel").onclick = () => send("/pub/match/cancel", { userId: $(".uid").value.trim() });
+
+  // 상태 변경: 매칭된 그룹 번호가 있어야 보낼 수 있음
+  function changeStatus(status) {
+    if (groupId == null) { log("아직 매칭된 그룹이 없어요."); return; }
+    send("/pub/match/status", { groupId: groupId, status: status });
+  }
+  $(".ride").onclick = () => changeStatus("IN_RIDE");
+  $(".done").onclick = () => changeStatus("COMPLETED");
+  $(".disc").onclick = () => { if (client) client.deactivate(); };
+}
+
+makeUser(1, "user1", "선문대학교", "천안터미널");
+makeUser(2, "user2", "선문대 정문 근처", "천안터미널 근처");
+</script>
+</body>
+</html>

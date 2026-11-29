@@ -20,7 +20,9 @@ public class RideRequestDto {
         if (userId == null || userId.isBlank()) return "userId가 필요합니다.";
         if (!validCoord(startLat, startLng)) return "출발 좌표가 올바르지 않습니다.";
         if (!validCoord(endLat, endLng)) return "도착 좌표가 올바르지 않습니다.";
-        if (passengerCount < 1 || passengerCount > 4) return "탑승 인원은 1~4명이어야 합니다.";
+        // 택시 정원은 4명이므로 한 요청은 최대 3명까지만 받습니다.
+        // (4명이 한 번에 요청하면 다른 사람이 탈 자리가 없어 절대 매칭되지 않음. Swing 앱과 같은 규칙)
+        if (passengerCount < 1 || passengerCount > 3) return "탑승 인원은 1~3명이어야 합니다.";
         return null;
     }
 
