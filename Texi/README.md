@@ -52,7 +52,7 @@ Eclipse 에서 `File → Import → Git → Projects from Git → Clone URI`
 
 ### 2-2. `Texi` 폴더를 자바 프로젝트로 열기
 
-저장소 루트는 서버 A(Spring/Gradle) 설정이 있어서, **`Texi` 폴더만 따로** 자바 프로젝트로 엽니다.
+저장소 루트와 `server-a/` 는 서버 A(Spring/Gradle) 프로젝트라서, **`Texi` 폴더만 따로** 자바 프로젝트로 엽니다.
 
 1. `File → New → Java Project`
 2. Project name: `Texi` (또는 원하는 이름)
@@ -272,6 +272,12 @@ Texi/
 ### 계획서와 다르게 구현한 점
 
 - **서버 A (Spring Boot + WebSocket)** → 같은 프로그램 안의 `AppService` 로 대신했습니다. 매칭 결과는 WebSocket 푸시 대신 **3초마다 DB 를 확인(폴링)** 해서 화면에 반영합니다.
+  - 서버 A 담당이 만든 Spring Boot STOMP 서버는 저장소의 `server-a/` 폴더에 있습니다 (실행 방법은 저장소 루트 README).
+  - Swing 앱에 연결하지 않은 이유
+    1. 서버 A는 메모리에만 저장하고, Swing 앱은 MySQL(회원·요청·매칭·평점·신고)을 기준으로 동작합니다. 연결하려면 두 쪽의 데이터를 맞추는 작업이 필요합니다.
+    2. 서버 A에는 자체 규칙 기반 매칭(±15분, 출발지 500m, 도착지 1km)이 들어 있어서, 3주차 점수 기반 매칭(`ScoreBasedMatcher`)과 동성 합승 규칙을 쓰지 않습니다.
+    3. Swing 앱에 STOMP 클라이언트 라이브러리를 새로 넣어야 합니다.
+  - 일정상 4주차에 이를 바꾸는 것은 위험해서, 시연은 `AppService` 방식으로 하고 서버 A는 별도 결과물로 보여 줍니다.
 - **이메일 인증** → 제외 (팀 결정)
 
 ---
