@@ -221,6 +221,33 @@ public class AppServiceTest {
         check("먼저 호출한 사람도 같은 매칭을 받음 (계속 '찾는 중' 에 머물지 않음)",
                 seenByFirst != null && bySecond != null && seenByFirst.getMatchId() == bySecond.getMatchId());
 
+        // (2-1) [9단계 버그 수정] 하차가 끝난 뒤에는 바로 다시 호출할 수 있어야 한다
+        first.acceptMatch();
+        MatchView riding = second.acceptMatch();
+        check("두 사람 모두 수락 → 탑승중", riding.getStatus() == RideMatch.Status.CONFIRMED);
+        first.completeRide();
+        first.finishRide();
+        check("하차 직후 같은 시간대에 다시 호출 가능", first.requestRide("선문대학교", "천안역", 1) > 0);
+        first.cancelRequest();
+
+        // (2-2) [9단계 버그 수정] 상대가 거절하면 나는 다시 대기 → [다시 찾기] 로 이어서 찾는다
+        AppService stay = newMember("st" + stamp, "남음" + stamp);
+        stay.requestRide("선문대학교", "천안역", 1);
+        AppService leave = newMember("lv" + stamp, "떠남" + stamp);
+        leave.requestRide("선문대학교", "천안역", 1);
+        MatchView pair = leave.findMatch();
+        check("두 사람 매칭", pair != null && pair.getRiders().size() == 2);
+        stay.findMatch();   // 남는 사람도 매칭을 받아 둔 상태
+        leave.rejectMatch();
+        MatchView cancelled = stay.getCurrentMatch();
+        check("상대가 거절하면 매칭 취소로 보임", cancelled.getStatus() == RideMatch.Status.CANCELLED);
+        MatchView again = stay.findMatch();
+        check("다시 찾기: 취소된 매칭을 버리고 새로 찾음 (후보 없으면 null)",
+                again == null && stay.getSession().getMatchId() == null
+                        && "WAITING".equals(queryString("SELECT status FROM ride_request WHERE request_id = "
+                        + stay.getSession().getRequestId())));
+        stay.cancelRequest();
+
         // (3) 로그아웃하면 대기 중인 호출 취소
         AppService c = newMember("lo" + stamp, "로그" + stamp);
         long waitingId = c.requestRide("선문대학교", "천안역", 1);

@@ -115,6 +115,27 @@ public class MatchView {
         return 0;
     }
 
+    /** 내가 이미 수락했는지 */
+    public boolean isAcceptedByMe() {
+        for (Rider r : riders) {
+            if (r.isMe()) {
+                return r.isAccepted();
+            }
+        }
+        return false;
+    }
+
+    /** 아직 수락하지 않은 사람 수 (나 포함) */
+    public int getPendingCount() {
+        int count = 0;
+        for (Rider r : riders) {
+            if (!r.isAccepted()) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     /** 나를 뺀 동승자 목록 (평점·신고 대상) */
     public List<Rider> getPartners() {
         List<Rider> list = new ArrayList<>();

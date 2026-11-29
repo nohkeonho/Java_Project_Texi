@@ -8,6 +8,7 @@ import java.awt.event.MouseEvent;
 
 import taxi.app.AppService;
 import taxi.app.MatchView;
+import taxi.model.RideMatch;
 
 /**
  * 매칭 결과 화면.
@@ -25,6 +26,7 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
 
     private static final int RETRY_DELAY_MS = 5000;   // 못 찾으면 5초 뒤 다시
     private static final int MAX_RETRY = 12;          // 5초 x 12번 = 1분
+    private static final int STATUS_POLL_MS = 3000;   // 매칭 제안 중에는 3초마다 다른 동승자의 응답을 확인
 
     private JLabel statusTitleLabel;
     private JLabel statusDescLabel;
@@ -41,6 +43,13 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
     private Timer retryTimer;
     private int retryCount = 0;
     private boolean searching = false;                // findMatch 가 실행 중인지 (중복 실행 방지)
+
+    // [9단계] 다른 동승자의 수락·거절을 알아채기 위한 상태 확인 타이머
+    // (계획서의 WebSocket 푸시 대신, 같은 프로그램 안에서 DB 를 주기적으로 확인하는 "폴링" 방식)
+    private Timer statusTimer;
+    private boolean polling = false;      // 확인 작업이 아직 끝나지 않았으면 겹쳐서 하지 않는다
+    private int viewVersion = 0;          // 화면을 새로 그릴 때마다 +1 → 늦게 도착한 옛날 결과를 버리는 데 사용
+    private boolean waitingOthers = false;   // 나는 수락했고 다른 사람을 기다리는 중
 
     private MatchingMapCanvas mapCanvas;   // [7단계] 매칭되면 탑승 위치·목적지가 찍힌 카카오 지도를 보여 준다
 
@@ -160,12 +169,15 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
 
     /** 버튼 아래 작은 링크 */
     private void onSubAction() {
-        if (state == State.PROPOSED) {            // 거절하기
+        if (state == State.PROPOSED && !waitingOthers) {            // 거절하기
             int ok = JOptionPane.showConfirmDialog(this, "이 매칭을 거절할까요?\n호출이 취소되고 처음부터 다시 호출해야 해요.",
                     "매칭 거절", JOptionPane.YES_NO_OPTION);
             if (ok == JOptionPane.YES_OPTION) {
                 BackgroundTask.run(this, actionBtn, () -> { app.rejectMatch(); return true; },
-                        r -> mainFrameRef.showScreen("CALL"));
+                        r -> {
+                            stopRetryTimer();   // 상태 확인 타이머도 함께 멈춘다
+                            mainFrameRef.showScreen("CALL");
+                        });
             }
         } else if (state == State.FAILED) {       // 호출 취소
             cancelRequest();
@@ -227,6 +239,69 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
         if (retryTimer != null && retryTimer.isRunning()) {
             retryTimer.stop();
         }
+        stopStatusPolling();   // 다른 상태로 넘어가면 응답 확인도 멈춘다
+    }
+
+    // =================================================================
+    // [9단계] 매칭 제안 중 상태 확인 (다른 동승자의 수락·거절 반영)
+    // =================================================================
+
+    private void startStatusPolling() {
+        if (statusTimer == null) {
+            statusTimer = new Timer(STATUS_POLL_MS, e -> pollMatchStatus());
+        }
+        if (!statusTimer.isRunning()) {
+            statusTimer.start();
+        }
+    }
+
+    private void stopStatusPolling() {
+        if (statusTimer != null) {
+            statusTimer.stop();
+        }
+    }
+
+    /**
+     * DB 에서 매칭을 다시 읽어, 상태가 바뀌었으면(모두 수락 → 탑승중, 누가 거절 → 취소, 수락한 사람 수 변화)
+     * 화면을 새로 그린다. 실패해도 알림창은 띄우지 않는다. (3초 뒤 다시 확인하면 되므로)
+     */
+    private void pollMatchStatus() {
+        if (polling || state != State.PROPOSED) {
+            return;
+        }
+        polling = true;
+        final int versionAtStart = viewVersion;
+        new SwingWorker<MatchView, Void>() {
+            @Override
+            protected MatchView doInBackground() throws Exception {
+                return app.getCurrentMatch();
+            }
+
+            @Override
+            protected void done() {
+                polling = false;
+                // 그 사이 사용자가 버튼을 눌러 화면이 바뀌었으면, 이 결과는 이미 옛날 것이다
+                // (SwingWorker 안에서는 State 가 다른 클래스의 이름과 겹쳐서 바깥 클래스 이름을 붙여 쓴다)
+                if (versionAtStart != viewVersion || state != MatchingResultPanel.State.PROPOSED) {
+                    return;
+                }
+                try {
+                    MatchView latest = get();
+                    if (latest != null && hasChanged(latest)) {
+                        showMatch(latest);
+                    }
+                } catch (Exception e) {
+                    System.err.println("[매칭 상태 확인] 실패: " + e.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private RideMatch.Status shownStatus;
+    private int shownPending = -1;
+
+    private boolean hasChanged(MatchView latest) {
+        return latest.getStatus() != shownStatus || latest.getPendingCount() != shownPending;
     }
 
     // =================================================================
@@ -289,27 +364,48 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
         tripSummaryLabel.setText(String.format("%s → %s · 내 결제 금액 %,d원",
                 myOrigin(match), match.getDestinationName(), match.getMyFare()));
 
+        viewVersion++;
+        shownStatus = match.getStatus();
+        shownPending = match.getPendingCount();
+        waitingOthers = false;
+
         switch (match.getStatus()) {
             case PROPOSED:
                 state = State.PROPOSED;
-                statusTitleLabel.setText("동승 매칭이 완료되었습니다!");
-                statusDescLabel.setText("같은 방향 이웃 " + partnerCount + "명을 찾았어요. 수락하면 탑승이 확정돼요.");
-                setButton("수락하고 탑승하기", true);
-                subActionLink.setText("<html><u>이 매칭 거절하기</u></html>");
+                if (match.isAcceptedByMe()) {
+                    // 나는 수락했고, 아직 수락하지 않은 동승자가 있다
+                    waitingOthers = true;
+                    statusTitleLabel.setText("다른 동승자를 기다리고 있어요");
+                    // 한 줄에 들어가도록 짧게 (모두 수락하면 화면이 자동으로 "탑승중" 으로 바뀐다)
+                    statusDescLabel.setText("아직 수락하지 않은 동승자 " + match.getPendingCount() + "명");
+                    setButton("수락 완료 · 대기 중", false);
+                    actionBtn.setEnabled(false);   // 이미 수락했으므로 다시 누를 수 없다
+                    subActionLink.setText(" ");    // 수락한 뒤에는 거절할 수 없다 (DB 규칙: 응답은 한 번만)
+                } else {
+                    statusTitleLabel.setText("동승 매칭이 완료되었습니다!");
+                    statusDescLabel.setText("같은 방향 이웃 " + partnerCount + "명을 찾았어요. 수락하면 탑승이 확정돼요.");
+                    setButton("수락하고 탑승하기", true);
+                    subActionLink.setText("<html><u>이 매칭 거절하기</u></html>");
+                }
+                startStatusPolling();   // 다른 사람의 수락·거절을 3초마다 확인
                 break;
             case CONFIRMED:
+                stopStatusPolling();
                 state = State.RIDING;
                 statusTitleLabel.setText("탑승중이에요");
                 statusDescLabel.setText("모두 수락했어요. 목적지에 도착하면 아래 버튼을 눌러 주세요.");
                 setButton("하차 완료 · 결제하기", true);
                 subActionLink.setText(" ");
                 break;
-            default:   // 취소된 매칭 (상대가 거절한 경우 등)
+            default:   // 취소된 매칭 (다른 동승자가 거절한 경우)
+                stopStatusPolling();
                 state = State.FAILED;
                 statusTitleLabel.setText("매칭이 취소되었어요");
-                statusDescLabel.setText("다시 호출해 주세요.");
+                statusDescLabel.setText("다른 동승자가 거절했어요. 같은 경로로 다시 찾을 수 있어요.");
                 setButton("다시 찾기", true);
-                subActionLink.setText(" ");
+                subActionLink.setText("<html><u>호출 취소</u></html>");
+                partnerInfoCard.setVisible(false);   // 거절한 사람이 "수락 대기" 로 보이지 않게 카드를 숨긴다
+                mapCanvas.clearMap();
                 break;
         }
         refresh();
@@ -327,6 +423,7 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
 
     /** primary = true 면 파란 버튼, false 면 회색 버튼 */
     private void setButton(String text, boolean primary) {
+        actionBtn.setEnabled(true);   // 대기 중 잠갔던 버튼을 다시 풀어 둔다 (잠글 때는 setButton 다음에 따로 잠근다)
         actionBtn.setText(text);
         actionBtn.setBackground(primary ? TaxiSharePrototype.PRIMARY_BLUE : new Color(240, 240, 240));
         actionBtn.setForeground(primary ? Color.WHITE : TaxiSharePrototype.TEXT_DARK);

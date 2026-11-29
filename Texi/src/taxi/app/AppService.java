@@ -304,7 +304,12 @@ public class AppService {
     public MatchView findMatch() throws AppException {
         long myRequestId = requireRequest();
         if (session.getMatchId() != null) {
-            return getCurrentMatch();   // 이미 매칭됐으면 그 결과를 그대로 보여 준다
+            MatchView current = getCurrentMatch();
+            if (current != null && current.getStatus() != RideMatch.Status.CANCELLED) {
+                return current;   // 이미 매칭됐으면 그 결과를 그대로 보여 준다
+            }
+            // 다른 동승자가 거절해서 매칭이 취소됨 → 내 요청은 다시 WAITING 이므로 이어서 새로 찾는다
+            session.setMatchId(null);
         }
         try {
             RideRequest me = requestDAO.findById(myRequestId);
