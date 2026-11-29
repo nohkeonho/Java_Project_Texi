@@ -27,6 +27,23 @@ public class AppServiceTest {
     private static final MemberDAO memberDAO = new MemberDAO();
 
     public static void main(String[] args) {
+        // 시드 상태부터 확인한다. 다른 테스트를 먼저 돌렸거나 시드를 넣은 지 오래되면
+        // 매칭 상대(시드의 대기 호출)가 없어져서, 엉뚱한 곳에서 IndexOutOfBounds 오류가 나기 때문.
+        try {
+            String problem = checkSeedState();
+            if (problem != null) {
+                System.out.println("[중단] 시드 데이터가 테스트를 시작할 수 있는 상태가 아닙니다.");
+                System.out.println("  이유: " + problem);
+                System.out.println("  해결: MySQL 에서 integration_seed.sql 을 다시 실행한 뒤, 이 테스트를 바로 다시 돌리세요.");
+                System.out.println("        (다른 테스트를 먼저 돌리면 시드가 바뀌므로 AppServiceTest 는 시드 직후에 실행)");
+                return;
+            }
+        } catch (Exception e) {
+            System.out.println("[중단] DB 에 연결하지 못했습니다: " + e.getMessage());
+            System.out.println("  MySQL 이 켜져 있는지, db.properties 가 맞는지 확인하세요.");
+            return;
+        }
+
         try {
             femaleFlow();
             maleFlow();
@@ -275,6 +292,26 @@ public class AppServiceTest {
              PreparedStatement ps = con.prepareStatement(sql)) {
             ps.executeUpdate();
         }
+    }
+
+    /**
+     * 시드 직후 상태인지 확인한다. 문제가 없으면 null, 있으면 이유를 돌려준다.
+     *  - 시드의 대기 호출 20~24번(이예빈·김가영·윤서연·최민준·한지훈)이 아직 WAITING 이고 시간이 남아 있어야 한다.
+     *  - 시드에 없는 대기 호출(다른 테스트가 만든 것)이 없어야 한다. 있으면 후보로 끼어들어 결과가 달라진다.
+     */
+    private static String checkSeedState() throws Exception {
+        String seedWaiting = queryString("SELECT COUNT(*) FROM ride_request "
+                + "WHERE request_id BETWEEN 20 AND 24 AND status = 'WAITING' AND depart_until > NOW()");
+        if (!"5".equals(seedWaiting)) {
+            return "시드의 대기 호출 5건 중 " + seedWaiting + "건만 남아 있습니다 "
+                    + "(이미 다른 테스트에서 매칭되었거나, 시드를 넣은 지 6시간이 지나 만료됨).";
+        }
+        String extraWaiting = queryString("SELECT COUNT(*) FROM ride_request "
+                + "WHERE status = 'WAITING' AND request_id NOT BETWEEN 20 AND 25");
+        if (!"0".equals(extraWaiting)) {
+            return "시드에 없는 대기 호출이 " + extraWaiting + "건 있습니다 (다른 테스트나 앱 실행으로 생긴 호출).";
+        }
+        return null;
     }
 
     private static String queryString(String sql) throws Exception {
