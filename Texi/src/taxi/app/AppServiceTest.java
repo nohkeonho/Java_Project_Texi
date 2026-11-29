@@ -226,6 +226,12 @@ public class AppServiceTest {
         MatchView riding = second.acceptMatch();
         check("두 사람 모두 수락 → 탑승중", riding.getStatus() == RideMatch.Status.CONFIRMED);
         first.completeRide();
+        // [4주차 버그 수정] 먼저 내린 사람이 완료 처리한 뒤, 나중 사람이 [하차 완료]를 눌러도 결제로 넘어가야 한다
+        MatchView secondDone = second.completeRide();
+        check("나중에 하차를 누른 사람도 완료 처리 (오류 없이 결제 화면으로)",
+                secondDone.getStatus() == RideMatch.Status.COMPLETED && secondDone.getMyFare() > 0);
+        check("나중 사람도 영수증을 받을 수 있음", second.getRideReceipt().getMyFare() == secondDone.getMyFare());
+        second.finishRide();
         first.finishRide();
         check("하차 직후 같은 시간대에 다시 호출 가능", first.requestRide("선문대학교", "천안역", 1) > 0);
         first.cancelRequest();

@@ -385,11 +385,20 @@ public class AppService {
         session.clearRide();
     }
 
-    /** 내리기(탑승 완료). 완료되어야 결제 완료 화면·평점·신고로 넘어갈 수 있다. */
+    /**
+     * 내리기(탑승 완료). 완료되어야 결제 완료 화면·평점·신고로 넘어갈 수 있다.
+     * 동승자들은 각자 [하차 완료]를 누른다. 먼저 누른 사람이 매칭을 COMPLETED 로 바꾸므로,
+     * 나중에 누른 사람은 UPDATE 할 것이 없다(false). 이때 이미 COMPLETED 라면 실패가 아니라
+     * "벌써 완료됨"이므로 그대로 성공 처리한다. (같은 요청을 여러 번 해도 결과가 같게 = 멱등성)
+     */
     public MatchView completeRide() throws AppException {
         Long matchId = requireMatch();
         try {
             if (!matchDAO.complete(matchId)) {
+                MatchView current = loadMatchView(matchId);
+                if (current.getStatus() == RideMatch.Status.COMPLETED) {
+                    return current;   // 다른 동승자가 먼저 하차 처리함 → 나도 결제 화면으로
+                }
                 throw new AppException("탑승 중인 합승만 완료할 수 있습니다. (모두 수락했는지 확인해 주세요)");
             }
             return loadMatchView(matchId);
