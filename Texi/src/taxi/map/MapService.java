@@ -111,6 +111,42 @@ public class MapService {
         }
     }
 
+    /**
+     * 마커 + 경로 선이 그려진 지도 이미지. (통합 9단계)
+     *  - path 가 있으면: 마커와 경로가 모두 들어오게 중심·레벨을 계산해서 받고, 그 위에 경로 선을 그린다.
+     *  - path 가 비었으면(길찾기 실패 등): 예전처럼 마커만 있는 지도.
+     * 키가 없거나 실패하면 null.
+     */
+    public synchronized BufferedImage routeMap(List<LatLng> markers, List<LatLng> path, int width, int height) {
+        if (client == null || markers.isEmpty()) {
+            return null;
+        }
+        if (path.size() < 2) {
+            return staticMap(markers, width, height);
+        }
+        List<LatLng> all = new ArrayList<>(markers);
+        all.addAll(path);
+        MapProjection projection = MapProjection.fit(all, width, height, config.getScaleAdjust());
+
+        // 경로 전체를 열쇠로 쓰면 너무 길어서, 마커 + 경로의 점 개수·처음·끝으로 열쇠를 만든다
+        String key = "route:" + width + "x" + height + ":" + pointsKey(null, markers, null)
+                + path.size() + ":" + pointsKey(path.get(0), List.of(), path.get(path.size() - 1));
+        BufferedImage cached = imageCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            BufferedImage map = client.staticMap(markers, width, height,
+                    projection.getCenter(), projection.getLevel());
+            BufferedImage withRoute = RouteOverlay.draw(map, path, projection);
+            imageCache.put(key, withRoute);
+            return withRoute;
+        } catch (MapApiException e) {
+            fail(e);
+            return null;
+        }
+    }
+
     /** 마커가 찍힌 지도 이미지. 키가 없거나 실패하면 null (화면은 예전 그림 지도를 그린다). */
     public synchronized BufferedImage staticMap(List<LatLng> markers, int width, int height) {
         if (client == null || markers.isEmpty()) {

@@ -637,25 +637,40 @@ public class AppService {
         return map().getStatusText();
     }
 
-    /** 호출 화면용 지도: 출발지·도착지 마커. 장소를 모르거나 API 를 못 쓰면 null (화면은 그림 지도를 그린다). */
+    /**
+     * 호출 화면용 지도: 출발지·도착지 마커 + 실제 도로 경로 선.
+     * 길찾기 결과는 예상 요금을 계산할 때 이미 받아 둔 것(캐시)을 다시 쓴다 → API 를 더 부르지 않는다.
+     * 장소를 모르거나 API 를 못 쓰면 null (화면은 그림 지도를 그린다).
+     */
     public BufferedImage loadRouteMap(String originName, String destName, int width, int height) {
         try {
-            PlaceDirectory.Place origin = findPlace(originName, "출발지");
-            PlaceDirectory.Place dest = findPlace(destName, "도착지");
-            return map().staticMap(List.of(toLatLng(origin), toLatLng(dest)), width, height);
+            LatLng origin = toLatLng(findPlace(originName, "출발지"));
+            LatLng dest = toLatLng(findPlace(destName, "도착지"));
+            KakaoMapClient.DriveResult drive = map().drive(origin, List.of(), dest);
+            return map().routeMap(List.of(origin, dest), drive == null ? List.of() : drive.path, width, height);
         } catch (AppException e) {
             return null;
         }
     }
 
-    /** 매칭 화면용 지도: 탑승 순서대로 타는 곳 + 목적지 마커 (정적 지도는 마커 최대 5개 = 4명 + 목적지) */
+    /**
+     * 매칭 화면용 지도: 탑승 순서대로 타는 곳 + 목적지 마커, 그리고 그 순서대로 도는 경로 선.
+     * (정적 지도는 마커 최대 5개 = 4명 + 목적지)
+     */
     public BufferedImage loadMatchMap(MatchView match, int width, int height) {
-        List<LatLng> markers = new ArrayList<>();
+        List<LatLng> stops = new ArrayList<>();   // 탑승 순서대로, 같은 곳은 한 번만
         for (MatchView.Rider r : match.getRiders()) {
-            markers.add(new LatLng(r.getOriginLat(), r.getOriginLng()));
+            LatLng p = new LatLng(r.getOriginLat(), r.getOriginLng());
+            if (stops.isEmpty() || matcher.calculateDistanceKm(stops.get(stops.size() - 1), p) > 0.005) {
+                stops.add(p);
+            }
         }
-        markers.add(new LatLng(match.getDestLat(), match.getDestLng()));
-        return map().staticMap(markers, width, height);
+        LatLng dest = new LatLng(match.getDestLat(), match.getDestLng());
+        List<LatLng> markers = new ArrayList<>(stops);
+        markers.add(dest);
+        KakaoMapClient.DriveResult drive = stops.isEmpty() ? null
+                : map().drive(stops.get(0), stops.subList(1, stops.size()), dest);
+        return map().routeMap(markers, drive == null ? List.of() : drive.path, width, height);
     }
 
     /** 알고리즘은 사용자 ID 를 문자열로 쓰므로 회원 번호를 문자열로 바꿔서 쓴다. */

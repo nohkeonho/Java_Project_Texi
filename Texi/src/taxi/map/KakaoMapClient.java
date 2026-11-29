@@ -10,6 +10,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.StringJoiner;
@@ -31,6 +32,9 @@ import taxi.algorithm.ScoreBasedMatcher.LatLng;
  * 실패하면 MapApiException 을 던진다. "그럼 어떻게 할지(예전 방식으로 계산)" 는 MapService 가 정한다.
  */
 public class KakaoMapClient {
+
+    /** 정적 지도의 배율: 요청한 크기의 2배 픽셀로 받는다 (경로 선을 그릴 때도 이 배율을 쓴다) */
+    public static final int IMAGE_SCALE = 2;
 
     private final MapConfig config;
     private final HttpClient http;
@@ -70,10 +74,12 @@ public class KakaoMapClient {
     public static final class DriveResult {
         public final int distanceM;     // 전체 이동 거리 (미터)
         public final int durationSec;   // 예상 이동 시간 (초)
+        public final List<LatLng> path; // 도로를 따라가는 좌표들 (지도에 경로 선을 그릴 때 사용, 없으면 빈 목록)
 
-        DriveResult(int distanceM, int durationSec) {
+        DriveResult(int distanceM, int durationSec, List<LatLng> path) {
             this.distanceM = distanceM;
             this.durationSec = durationSec;
+            this.path = List.copyOf(path);
         }
 
         @Override
@@ -134,7 +140,7 @@ public class KakaoMapClient {
         StringBuilder url = new StringBuilder(config.getNaviBaseUrl()).append("/v1/directions")
                 .append("?origin=").append(xy(origin))
                 .append("&destination=").append(xy(dest))
-                .append("&summary=true");   // 도로별 좌표 목록은 필요 없으므로 요약만 받는다
+                .append("&summary=false");   // 지도에 경로 선을 그리려고 도로별 좌표(vertexes)까지 받는다
         if (!waypoints.isEmpty()) {
             StringJoiner joiner = new StringJoiner("|");
             for (LatLng w : waypoints) {
@@ -161,7 +167,43 @@ public class KakaoMapClient {
         if (distance == null || duration == null) {
             throw new MapApiException("길찾기 응답에 거리(distance)·시간(duration)이 없습니다.");
         }
-        return new DriveResult(distance.intValue(), duration.intValue());
+        return new DriveResult(distance.intValue(), duration.intValue(), readPath(route));
+    }
+
+    /**
+     * 길찾기 응답에서 도로 좌표를 꺼낸다.
+     * 구조: routes[0].sections[] (출발→경유지, 경유지→도착 구간들) → roads[] → vertexes [x1, y1, x2, y2, ...]
+     * vertexes 는 경도·위도가 번갈아 들어 있는 한 줄짜리 배열이라 두 개씩 묶어서 읽는다.
+     * 좌표가 없어도(형식이 달라도) 오류로 보지 않는다: 경로 선만 안 그리면 되기 때문이다.
+     */
+    private static List<LatLng> readPath(Map<String, Object> route) {
+        List<LatLng> path = new ArrayList<>();
+        List<Object> sections = SimpleJson.arr(route.get("sections"));
+        if (sections == null) {
+            return path;
+        }
+        for (Object sectionObj : sections) {
+            Map<String, Object> section = SimpleJson.obj(sectionObj);
+            List<Object> roads = SimpleJson.arr(section == null ? null : section.get("roads"));
+            if (roads == null) {
+                continue;
+            }
+            for (Object roadObj : roads) {
+                Map<String, Object> road = SimpleJson.obj(roadObj);
+                List<Object> v = SimpleJson.arr(road == null ? null : road.get("vertexes"));
+                if (v == null) {
+                    continue;
+                }
+                for (int i = 0; i + 1 < v.size(); i += 2) {
+                    Double x = SimpleJson.num(v.get(i));
+                    Double y = SimpleJson.num(v.get(i + 1));
+                    if (x != null && y != null) {
+                        path.add(new LatLng(y, x));   // x = 경도, y = 위도
+                    }
+                }
+            }
+        }
+        return path;
     }
 
     // =================================================================
@@ -176,13 +218,27 @@ public class KakaoMapClient {
      * @param height  이미지 세로 (px, 최대 1024)
      */
     public BufferedImage staticMap(List<LatLng> markers, int width, int height) throws MapApiException {
-        if (markers.isEmpty()) {
-            throw new MapApiException("마커가 하나도 없습니다.");
+        return staticMap(markers, width, height, null, 0);
+    }
+
+    /**
+     * 중심 좌표와 확대 레벨을 우리가 정해서 지도 이미지를 받는다. (경로 선을 그리려면 지도의 범위를 알아야 하므로)
+     *
+     * @param center null 이면 카카오가 마커에 맞춰 자동으로 정한다
+     * @param level  확대 레벨 1~14 (작을수록 확대). center 가 null 이면 무시
+     */
+    public BufferedImage staticMap(List<LatLng> markers, int width, int height, LatLng center, int level)
+            throws MapApiException {
+        if (markers.isEmpty() && center == null) {
+            throw new MapApiException("마커도 중심 좌표도 없습니다.");
         }
         StringBuilder url = new StringBuilder(config.getLocalBaseUrl()).append("/v2/maps/staticmap")
                 .append("?size=").append(Math.min(width, 2048)).append('x').append(Math.min(height, 1024))
-                .append("&scale=2")   // 2배 크기로 받아서 줄여 그리면 더 선명하다
+                .append("&scale=").append(IMAGE_SCALE)   // 2배 크기로 받아서 줄여 그리면 더 선명하다
                 .append("&format=png");
+        if (center != null) {
+            url.append("&center=").append(xy(center)).append("&lv=").append(level);
+        }
         for (LatLng m : markers.subList(0, Math.min(5, markers.size()))) {
             url.append("&markers=").append(enc("location:" + xy(m) + "|option:false"));
         }

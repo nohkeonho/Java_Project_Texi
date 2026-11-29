@@ -15,10 +15,50 @@ import taxi.algorithm.ScoreBasedMatcher.LatLng;
  * [실행 전] Texi 프로젝트 폴더에 map.properties 를 만들고 REST API 키를 넣는다. (map.properties.example 참고)
  * [실행]    Eclipse 에서 이 파일을 열고 Run As > Java Application
  *
- * 세 가지 API 를 한 번씩 불러 보고, 마지막에 지도 이미지를 map_test.png 로 저장한다.
+ * 세 가지 API 를 한 번씩 불러 보고, 지도 이미지를 map_test.png 로 저장한다.
+ * 모두 성공하면 경로 선 보정 이미지 map_route_test.png 도 만든다. (통합 9단계)
  * (map_test.png 는 Texi 프로젝트 폴더에 생긴다. F5 로 새로고침하면 Eclipse 에서도 보인다)
  */
 public class MapSmokeTest {
+
+    /**
+     * 경로 선이 실제 지도와 맞는지 눈으로 확인하는 이미지 (map_route_test.png).
+     *  - 카카오가 그린 핀 : 실제 위치
+     *  - 빨간 동그라미     : 우리 계산(MapProjection)으로 구한 같은 위치
+     * 핀 끝(뾰족한 아래쪽)이 빨간 동그라미 가운데에 오면 계산이 맞는 것이다.
+     */
+    private static void saveRouteCalibration(KakaoMapClient client, MapConfig config, LatLng from, LatLng to) {
+        try {
+            KakaoMapClient.DriveResult r = client.driving(from, List.of(), to);
+            List<LatLng> all = new java.util.ArrayList<>(r.path);
+            all.add(from);
+            all.add(to);
+            MapProjection proj = MapProjection.fit(all, 400, 420, config.getScaleAdjust());
+            BufferedImage map = client.staticMap(List.of(from, to), 400, 420, proj.getCenter(), proj.getLevel());
+            BufferedImage img = RouteOverlay.draw(map, r.path, proj);
+
+            java.awt.Graphics2D g = img.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setColor(java.awt.Color.RED);
+            g.setStroke(new java.awt.BasicStroke(4f));
+            for (LatLng p : List.of(from, to)) {
+                java.awt.geom.Point2D.Double px = proj.toImagePixel(p, img.getWidth(), img.getHeight());
+                g.drawOval((int) px.x - 14, (int) px.y - 14, 28, 28);
+            }
+            g.dispose();
+
+            File out = new File("map_route_test.png");
+            ImageIO.write(img, "png", out);
+            System.out.println("5) 경로 선 보정 이미지 (도로 좌표 " + r.path.size() + "개, 레벨 " + proj.getLevel()
+                    + ", 보정값 " + config.getScaleAdjust() + ") → " + out.getAbsolutePath());
+            System.out.println("   핀 끝이 빨간 동그라미 가운데에 오면 정상입니다. 어긋나면 이 이미지를 보여 주세요.");
+            if (r.path.isEmpty()) {
+                System.out.println("   (길찾기 응답에 도로 좌표가 없어 선은 그려지지 않았습니다)");
+            }
+        } catch (MapApiException | IOException e) {
+            System.out.println("5) 경로 선 보정 이미지 실패: " + e.getMessage());
+        }
+    }
 
     public static void main(String[] args) {
         MapConfig config = MapConfig.load();
@@ -61,6 +101,11 @@ public class MapSmokeTest {
             ok++;
         } catch (MapApiException | IOException e) {
             System.out.println("4) 지도 이미지 실패: " + e.getMessage());
+        }
+
+        // 5) 경로 선 보정 이미지 (통합 9단계)
+        if (ok == 3) {
+            saveRouteCalibration(client, config, sunmoon, terminal);
         }
 
         System.out.println();

@@ -28,13 +28,20 @@ public final class MapConfig {
     private final int timeoutMs;
     private final String localBaseUrl;
     private final String naviBaseUrl;
+    private final double scaleAdjust;   // 경로 선 보정값: 지도 1픽셀의 거리에 곱한다 (기본 1.0)
 
     public MapConfig(String restKey, boolean enabled, int timeoutMs, String localBaseUrl, String naviBaseUrl) {
+        this(restKey, enabled, timeoutMs, localBaseUrl, naviBaseUrl, 1.0);
+    }
+
+    public MapConfig(String restKey, boolean enabled, int timeoutMs, String localBaseUrl, String naviBaseUrl,
+                     double scaleAdjust) {
         this.restKey = (restKey == null) ? "" : restKey.trim();
         this.enabled = enabled;
         this.timeoutMs = timeoutMs;
         this.localBaseUrl = localBaseUrl;
         this.naviBaseUrl = naviBaseUrl;
+        this.scaleAdjust = (scaleAdjust > 0) ? scaleAdjust : 1.0;   // 0 이하는 말이 안 되므로 기본값
     }
 
     /** map.properties 를 읽는다. 파일이 없거나 읽을 수 없으면 "API 사용 안 함" 설정을 돌려준다. */
@@ -52,12 +59,19 @@ public final class MapConfig {
         } catch (NumberFormatException e) {
             timeout = 3000;
         }
+        double adjust;
+        try {
+            adjust = Double.parseDouble(p.getProperty("kakao.map.scale.adjust", "1.0").trim());
+        } catch (NumberFormatException e) {
+            adjust = 1.0;
+        }
         return new MapConfig(
                 p.getProperty("kakao.rest.key", ""),
                 !"false".equalsIgnoreCase(p.getProperty("kakao.enabled", "true").trim()),
                 timeout,
                 p.getProperty("kakao.local.url", DEFAULT_LOCAL_URL).trim(),
-                p.getProperty("kakao.navi.url", DEFAULT_NAVI_URL).trim());
+                p.getProperty("kakao.navi.url", DEFAULT_NAVI_URL).trim(),
+                adjust);
     }
 
     /** 설정 파일이 없을 때: 키가 비어 있으므로 isUsable() 이 false → "키 없음" 으로 안내된다. */
@@ -74,6 +88,7 @@ public final class MapConfig {
     public int getTimeoutMs() { return timeoutMs; }
     public String getLocalBaseUrl() { return localBaseUrl; }
     public String getNaviBaseUrl() { return naviBaseUrl; }
+    public double getScaleAdjust() { return scaleAdjust; }
 
     /** 상태 확인용 문구. 키 값 자체는 절대 출력하지 않는다. */
     public String describe() {
