@@ -194,7 +194,7 @@ source C:/경로/Java_Project_Texi/Texi/integration_seed.sql
 | 테스트 | 위치 | 확인하는 것 | DB |
 |---|---|---|---|
 | `AppServiceTest` | taxi.app | 호출→매칭→탑승→결제→평점·신고, 회원가입, 프로필, 만료·재호출·거절, 일행 인원 (63개) | 필요 |
-| `RemoteFlowTest` | taxi.server | **서버 모드** 전체 흐름(두 명) + 보안(토큰 없음·가짜 토큰·로그아웃한 토큰·남의 번호·큰 요청 거절) (45개). 서버를 스스로 켜므로 따로 켤 필요 없음 | 필요 |
+| `RemoteFlowTest` | taxi.server | **서버 모드** 전체 흐름(두 명) + 보안(토큰 없음·가짜 토큰·로그아웃한 토큰·남의 번호·큰 요청 거절·로그인 5회 실패 잠금) (54개). 인자 없이 실행하면 서버를 스스로 켜고, 인자로 `http://localhost:8081` 을 주면 켜 둔 서버 A 로 시험 | 필요 |
 | `SameGenderTest` | taxi | 동성끼리만 후보·매칭 (7개) | 필요 |
 | `ReportPenaltyTest` | taxi | 서로 다른 3명 신고 → 정지 (25개) | 필요 |
 | `ReviewSmokeTest` | taxi | 평점·신고 저장 규칙 (12개) | 필요 |
@@ -277,11 +277,13 @@ Texi/
 ├─ lib/mysql-connector-j-26.10.0.jar
 └─ src/
    ├─ taxi/gui/        화면 (Swing). TaxiSharePrototype 이 시작점
-   ├─ taxi/server/     ApiDispatcher (요청 처리: 토큰·기능 분기·오류 변환, 서버 A 와 TaxiServer 가 같이 씀),
+   ├─ taxi/server/     ApiDispatcher (요청 처리: 토큰·기능 분기·오류 변환·푸시 대상 고르기, 서버 A 와 TaxiServer 가 같이 씀),
+   │                   LoginGuard (로그인 실패 잠금),
    │                   TaxiServer (JDK 내장 HTTP 서버, 비상용), RemoteFlowTest
    ├─ taxi/db/         DBConnection, ConfigFiles (설정 폴더 지정: taxi.config.dir)
    ├─ taxi/app/        AppService (화면이 부르는 유일한 창구, 서버 안에서는 사람마다 하나),
-   │                   RemoteAppService (서버 모드에서 HTTP 로 서버에 부탁), ApiJson (JSON 변환), Session, MatchView ...
+   │                   RemoteAppService (서버 모드에서 HTTP 로 서버에 부탁), PushClient (STOMP 푸시 받기),
+   │                   ApiJson (JSON 변환), Session, MatchView ...
    ├─ taxi/algorithm/  ScoreBasedMatcher (점수 기반), RuleBasedMatcher (규칙 기반)
    │   └─ sim/         가상 사용자 생성기, 시뮬레이터, 성능 비교
    ├─ taxi/map/        카카오 지도 API (MapService, KakaoMapClient, 경로 선 MapProjection·RouteOverlay)
@@ -315,11 +317,13 @@ Texi/
 | 앱 파일에서 DB 비밀번호를 꺼내 DB 에 직접 접속 | 앱에는 DB 계정이 없음 (`db.properties` 는 서버 PC 에만). 앱은 서버가 열어 둔 기능만 쓸 수 있음 |
 | 남인 척 요청 (회원 번호를 바꿔 보내기) | 로그인하면 256비트 무작위 토큰 발급. 서버는 요청 본문의 회원 번호를 쓰지 않고 토큰으로 사람을 찾음 |
 | 로그인 없이 기능 호출, 가짜·만료된 토큰 | 401 거절. 로그아웃하거나 2시간 동안 요청이 없으면 토큰 폐기 |
+| 비밀번호 무차별 대입 | 같은 아이디로 10분 안에 5번 틀리면 5분 동안 로그인 잠금 (HTTP 429). 없는 아이디도 똑같이 세서 가입 여부를 알 수 없음 (`LoginGuard`) |
+| 푸시 엿듣기 | 푸시 구독 주소는 로그인마다 무작위(256비트)로 만들고, 신호에는 "바뀌었다" 는 사실만 담음. 실제 내용은 토큰이 있어야 조회 |
 | SQL 인젝션 | 모든 SQL 이 `PreparedStatement` 의 `?` 로 값을 넘김 + 입력 형식 검사 |
 | 아주 큰 요청으로 서버 메모리 채우기 | 요청 본문 64KB 제한 (413) |
 | 비밀번호 유출 | PBKDF2-SHA256(65,536회, 솔트 16바이트) 해시로만 저장, 서버 응답에 해시를 넣지 않음 |
 
-남은 한계: 통신이 암호화되지 않은 HTTP 입니다(같은 와이파이 안에서 엿볼 수 있음, 실서비스라면 HTTPS). 로그인 시도 횟수 제한이 없습니다.
+남은 한계: 통신이 암호화되지 않은 HTTP 입니다(같은 와이파이 안에서 엿볼 수 있음, 실서비스라면 HTTPS). 로그인 잠금은 아이디 기준이라, 아이디를 바꿔 가며 시도하는 공격은 IP 기준 제한이 더 필요합니다. 잠금·로그인 정보는 서버 메모리에 있어서 서버를 다시 켜면 초기화됩니다.
 서버 PC 의 `db.properties` 에는 root 대신 권한을 줄인 계정을 쓰는 것을 권장합니다:
 ```sql
 CREATE USER 'taxi_app'@'localhost' IDENTIFIED BY '강한비밀번호로바꾸기';
@@ -328,7 +332,7 @@ GRANT SELECT, INSERT, UPDATE ON taxi_share.* TO 'taxi_app'@'localhost';
 
 ### 계획서와 다르게 구현한 점
 
-- **서버 A (Spring Boot)** → 통합 서버로 연결했습니다 (`server-a/` 의 `ApiController` → `ApiDispatcher`). 다만 매칭 결과는 WebSocket 푸시 대신 **앱이 3초마다 서버에 물어보는 방식(폴링)** 으로 화면에 반영합니다.
+- **서버 A (Spring Boot)** → 통합 서버로 연결했습니다 (`server-a/` 의 `ApiController` → `ApiDispatcher`). 매칭 결과는 **STOMP 푸시**로 바로 알립니다: 누가 매칭을 만들거나 수락·거절하면 같은 매칭의 다른 사람 앱에 신호가 가고(약 0.1~0.25초), 앱이 바로 새로 읽습니다. 폴링(찾는 중 5초, 수락 대기 3초)은 푸시가 끊겼을 때를 위한 안전망으로 남겨 두었습니다. 비상용 `TaxiServer` 에는 푸시가 없어서 폴링만으로 동작합니다.
   - 서버 A 의 STOMP 매칭(메모리 대기열, 규칙 기반)은 별도 기능으로 그대로 두었고, 통합 앱의 매칭은 DB 와 점수 기반 매칭을 씁니다.
   - 같은 요청 처리부(`ApiDispatcher`)를 JDK 내장 서버(`TaxiServer`)로도 띄울 수 있어서, Spring 서버에 문제가 있을 때 비상용으로 씁니다.
   - 서버 A 담당이 만든 Spring Boot STOMP 서버는 저장소의 `server-a/` 폴더에 있습니다 (실행 방법은 저장소 루트 README).

@@ -4,6 +4,7 @@ import java.io.File;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 
 import taxi.db.ConfigFiles;
@@ -13,16 +14,23 @@ import taxi.server.ApiDispatcher;
  * 통합 앱 연결용 설정.
  *  - ApiDispatcher 를 서버 전체에서 하나만 만든다 (로그인 정보를 들고 있으므로 하나여야 한다).
  *  - 1분마다 만료 처리·오래된 로그인 정리를 한다. (@EnableScheduling 은 TaxisharingApplication 에 있음)
+ *  - 푸시 알림: 조원이 만든 STOMP 브로커(WebSocketConfig 의 /sub)로 "매칭이 바뀌었어요" 신호를 보낸다.
+ *    RideQueueService 가 /sub/match/{userId} 로 보내는 것과 같은 방법(SimpMessagingTemplate)이다.
  */
 @Configuration
 public class ApiConfig {
 
     private ApiDispatcher dispatcher;
 
+    /**
+     * @param messaging Spring 이 만들어 둔 STOMP 메시지 발송기 (조원의 RideQueueService 도 같은 것을 받아 쓴다)
+     */
     @Bean
-    public ApiDispatcher apiDispatcher() {
+    public ApiDispatcher apiDispatcher(SimpMessagingTemplate messaging) {
         useTexiConfigFolder();
         dispatcher = new ApiDispatcher();
+        // topic 예: /sub/app/무작위키 → 그 주소를 구독한 앱 하나에만 전달된다
+        dispatcher.setPushNotifier((topic, json) -> messaging.convertAndSend(topic, json));
         return dispatcher;
     }
 

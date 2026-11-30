@@ -12,8 +12,13 @@
 
 ```
 Swing 앱 ──HTTP /api/...──▶ 서버 A (Spring, 8081) ──▶ ApiDispatcher → AppService → MySQL
-                             └─ STOMP /ws (조원이 만든 WebSocket 매칭, stomp_test.html 로 확인)
+   ▲                          │
+   └──STOMP 푸시 /sub/app/{키}─┘  "매칭이 바뀌었어요" 신호 (같은 매칭의 다른 사람에게, 약 0.1~0.25초)
+                              └─ STOMP /ws 의 /pub·/sub/match (조원이 만든 WebSocket 매칭, stomp_test.html 로 확인)
 ```
+
+- 앱은 로그인하면 서버가 알려 주는 무작위 주소(`/sub/app/{키}`)를 STOMP 로 구독합니다. 신호가 오면 매칭 화면이 바로 새로 읽습니다. 푸시가 끊겨도 폴링(3~5초)으로 계속 동작합니다.
+- 같은 아이디로 10분 안에 5번 틀리면 5분 동안 로그인이 잠깁니다.
 
 - 필요: JDK 21, 인터넷 (처음 실행 때 Gradle과 Spring Boot를 내려받음), `Texi/db.properties`
 - `server-a/build.gradle` 이 `Texi/src` 코드와 `Texi/lib` 의 MySQL 드라이버를 같이 컴파일합니다. (복사본이 아니라 같은 파일)

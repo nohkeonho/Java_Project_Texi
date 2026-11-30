@@ -55,6 +55,9 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
 
     public MatchingResultPanel(TaxiSharePrototype mainFrame) {
         this.mainFrameRef = mainFrame;
+        // 서버 A 의 푸시: "내 매칭이 바뀌었어요" 신호가 오면 바로 확인한다.
+        // 신호는 다른 스레드에서 오므로 invokeLater 로 화면 스레드(EDT)에 넘긴다. (Swing 은 EDT 에서만 만져야 한다)
+        app.addMatchChangeListener(() -> SwingUtilities.invokeLater(this::onPushSignal));
         setLayout(new BorderLayout());
         setBackground(TaxiSharePrototype.BG_WHITE);
 
@@ -295,6 +298,27 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
                 }
             }
         }.execute();
+    }
+
+    /**
+     * [4주차] 서버 A 의 STOMP 푸시 신호를 받았을 때 (화면 스레드에서 실행).
+     * 폴링(찾는 중 5초, 매칭 제안 중 3초)을 기다리지 않고 지금 바로 확인한다.
+     *  - 찾는 중   : 다른 사람이 나를 포함해 매칭을 만들었을 수 있다 → 바로 다시 찾기
+     *  - 매칭 제안 : 상대가 수락·거절했을 수 있다 → 바로 상태 확인
+     * 폴링은 그대로 두었다. 푸시가 끊겨도(서버 재시작, 와이파이) 화면은 폴링으로 계속 동작한다.
+     */
+    private void onPushSignal() {
+        if (!isShowing()) {
+            return;   // 매칭 화면이 아닐 때 온 신호는 무시 (다음에 화면에 들어오면 어차피 새로 읽는다)
+        }
+        if (state == State.SEARCHING && !searching) {
+            if (retryTimer != null) {
+                retryTimer.stop();   // 예약해 둔 5초 뒤 다시 찾기를 취소하고 지금 찾는다
+            }
+            findMatch();
+        } else if (state == State.PROPOSED) {
+            pollMatchStatus();
+        }
     }
 
     private RideMatch.Status shownStatus;

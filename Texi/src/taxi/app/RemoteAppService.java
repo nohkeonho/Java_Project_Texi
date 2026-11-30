@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import taxi.map.SimpleJson;
 import taxi.model.Member;
@@ -27,6 +28,10 @@ import taxi.model.Report;
  *   예상 요금(estimateSoloFare), 지도 그리기(loadRouteMap, loadMatchMap)는 DB 를 쓰지 않아서
  *   부모 클래스 것을 그대로 쓴다. 지도 API 는 앱 PC 에서 바로 부른다.
  *
+ * [푸시]
+ *   로그인 응답에 "push" 정보가 있으면(Spring 서버 A) PushClient 로 STOMP 구독을 시작한다.
+ *   신호가 오면 화면이 등록한 리스너를 불러서 바로 새로 고치게 한다. 없으면(TaxiServer) 폴링만 한다.
+ *
  * [Session]
  *   진짜 로그인 상태는 서버에 있다. 앱의 Session 은 화면이 참고하는 "복사본" 이고,
  *   서버가 응답마다 보내 주는 session 정보(진행 중인 호출·매칭 번호)로 맞춘다.
@@ -36,6 +41,9 @@ public class RemoteAppService extends AppService {
     private final String baseUrl;          // 예) http://localhost:8090
     private final HttpClient http;
     private volatile String token;         // 로그인하면 서버가 준 토큰. 다른 스레드(폴링)도 읽으므로 volatile
+    private volatile PushClient push;      // 푸시 구독 (로그인 중에만)
+    // 화면이 등록한 리스너. 푸시 스레드가 읽는 동안 화면이 추가해도 안전한 목록
+    private final List<Runnable> matchListeners = new CopyOnWriteArrayList<>();
 
     public RemoteAppService(String serverUrl) {
         this.baseUrl = serverUrl.endsWith("/") ? serverUrl.substring(0, serverUrl.length() - 1) : serverUrl;
@@ -51,6 +59,17 @@ public class RemoteAppService extends AppService {
     @Override
     public boolean isRemote() {
         return true;
+    }
+
+    @Override
+    public void addMatchChangeListener(Runnable listener) {
+        matchListeners.add(listener);
+    }
+
+    @Override
+    public boolean isPushConnected() {
+        PushClient p = push;
+        return p != null && p.isConnected();
     }
 
     /** 앱을 켤 때 서버가 켜져 있는지 확인. 문제가 없으면 null. */
@@ -72,11 +91,40 @@ public class RemoteAppService extends AppService {
     public Member login(String email, String password) throws AppException {
         Object data = call("login", new ApiJson.Obj().put("email", email).put("password", password));
         Map<String, Object> o = SimpleJson.obj(data);
+        stopPush();   // 다른 사람으로 다시 로그인하는 경우 이전 구독을 끊는다
         token = ApiJson.str(o, "token");
         Member m = ApiJson.memberFrom(o.get("member"));
         getSession().clear();
         getSession().setMember(m);
+        startPush(SimpleJson.obj(o.get("push")));
         return m;
+    }
+
+    /** 서버가 알려 준 주소로 STOMP 구독 시작. 서버가 푸시를 안 쓰면(push 정보 없음) 아무것도 안 한다 */
+    private void startPush(Map<String, Object> info) {
+        if (info == null) {
+            return;
+        }
+        // http://localhost:8081 → ws://localhost:8081/ws  (https 면 wss)
+        String wsBase = baseUrl.replaceFirst("^http", "ws");
+        URI uri = URI.create(wsBase + ApiJson.str(info, "endpoint"));
+        PushClient p = new PushClient(uri, ApiJson.str(info, "topic"), this::fireMatchChanged);
+        push = p;
+        p.start();
+    }
+
+    private void stopPush() {
+        PushClient p = push;
+        push = null;
+        if (p != null) {
+            p.stop();
+        }
+    }
+
+    private void fireMatchChanged() {
+        for (Runnable r : matchListeners) {
+            r.run();
+        }
     }
 
     @Override
@@ -111,6 +159,7 @@ public class RemoteAppService extends AppService {
             }
         }
         token = null;
+        stopPush();
         getSession().clear();
     }
 
@@ -267,6 +316,7 @@ public class RemoteAppService extends AppService {
             if ("AUTH".equals(ApiJson.str(body, "code"))) {
                 // 서버를 다시 켰거나 오래 쉬어서 로그인이 끊겼다 → 앱도 로그아웃 상태로 맞춘다
                 token = null;
+                stopPush();
                 getSession().clear();
             }
             String msg = ApiJson.str(body, "error");

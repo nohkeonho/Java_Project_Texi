@@ -111,6 +111,20 @@ public class AppService {
         return new AppService();
     }
 
+    /**
+     * "내 매칭이 바뀌었어요" 신호를 받을 리스너 등록. (서버 A 의 STOMP 푸시)
+     * 직접 모드에는 푸시가 없어서 아무것도 하지 않는다 → 화면은 3초 폴링으로만 동작한다.
+     * 서버 모드(RemoteAppService)는 신호가 오면 등록한 리스너를 부른다. (화면 스레드가 아닌 스레드에서 불린다)
+     */
+    public void addMatchChangeListener(Runnable listener) {
+        // 직접 모드: 할 일 없음
+    }
+
+    /** 푸시를 받을 수 있게 연결돼 있는지 (직접 모드는 항상 false) */
+    public boolean isPushConnected() {
+        return false;
+    }
+
     /** 서버 모드(RemoteAppService)면 true. 화면이 시작 확인 문구를 고를 때 쓴다. */
     public boolean isRemote() {
         return false;
@@ -637,6 +651,22 @@ public class AppService {
             default:
                 session.clearRide();
                 throw new AppException("취소된 호출입니다. 다시 호출해 주세요.");
+        }
+    }
+
+    /**
+     * 이 매칭에 함께 탄 회원 번호들 (서버가 "매칭이 바뀌었어요" 알림을 보낼 대상을 고를 때 쓴다).
+     * 로그인과 상관없는 조회라 서버의 systemApp 이 부른다.
+     */
+    public List<Long> memberIdsOfMatch(long matchId) throws AppException {
+        try {
+            List<Long> ids = new ArrayList<>();
+            for (MatchMember mm : matchDAO.findMembersByMatchId(matchId)) {
+                ids.add(mm.getMemberId());
+            }
+            return ids;
+        } catch (SQLException e) {
+            throw AppException.db(e);
         }
     }
 

@@ -197,6 +197,28 @@ public class RemoteFlowTest {
         check("로그아웃하면 앱 Session 비움", !a.getSession().isLoggedIn());
         expectFail("로그아웃 후 요청", a::getMyProfile, "로그인");
         b.logout();
+
+        System.out.println("===== 7. 보안: 로그인 실패 잠금 (10분 안에 5번 → 5분 잠금) =====");
+        RemoteAppService guess = new RemoteAppService(url);
+        for (int i = 1; i <= 4; i++) {
+            final int n = i;
+            expectFail("A 비밀번호 틀림 " + n + "번째", () -> guess.login(emailA, "guess000" + n), "올바르지 않습니다");
+        }
+        expectFail("5번째 틀리면 잠금 안내", () -> guess.login(emailA, "guess0005"), "잠겼습니다");
+        expectFail("잠긴 동안에는 맞는 비밀번호도 거절", () -> guess.login(emailA, "new12345"), "잠겼습니다");
+        check("잠금 응답은 HTTP 429", post(raw, url, "login", null,
+                "{\"email\":\"" + emailA + "\",\"password\":\"new12345\"}").statusCode() == 429);
+        check("다른 아이디(B)는 영향 없음", guess.login(emailB, "abc12345").getMemberId() == idB);
+        guess.logout();
+        for (int i = 1; i <= 5; i++) {
+            try {
+                guess.login("nobody" + stamp + "@sunmoon.test", "x");
+            } catch (AppException ignore) {
+                // 없는 아이디도 똑같이 센다
+            }
+        }
+        expectFail("없는 아이디도 같은 방식으로 잠김 (가입 여부를 알 수 없게)",
+                () -> guess.login("nobody" + stamp + "@sunmoon.test", "x"), "잠겼습니다");
     }
 
     private static HttpResponse<String> post(HttpClient c, String url, String name, String token, String body)
