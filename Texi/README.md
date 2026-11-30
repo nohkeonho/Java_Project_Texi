@@ -95,9 +95,12 @@ source C:/경로/Java_Project_Texi/Texi/integration_seed.sql
 |---|---|---|
 | `db.properties` | `db.properties.example` 복사 → `db.password=` 에 본인 MySQL 비밀번호 | **필수** |
 | `map.properties` | `map.properties.example` 복사 → `kakao.rest.key=` 에 카카오 REST API 키 ([7번](#7-카카오-지도-api-설정-선택)) | 선택 |
+| `client.properties` | `client.properties.example` 복사 → `server.url=` 에 서버 주소 ([3번](#3-실행하기)) | 서버 모드에서 필수 |
+| `server.properties` | `server.properties.example` 복사 → 포트를 바꿀 때만 | 선택 (기본 8090) |
 
-- 두 파일 모두 **`Texi` 폴더**(이 README 와 같은 위치)에 둡니다. 프로그램은 실행하는 폴더에서 찾습니다.
-- 둘 다 비밀번호·키가 들어 있어서 `.gitignore` 로 제외되어 있습니다. **절대 커밋하지 마세요.**
+- 모두 **`Texi` 폴더**(이 README 와 같은 위치)에 둡니다. 프로그램은 실행하는 폴더에서 찾습니다.
+- 비밀번호·키·PC마다 다른 주소가 들어 있어서 `.gitignore` 로 제외되어 있습니다. **절대 커밋하지 마세요.**
+- 서버 모드에서는 `db.properties` 가 **서버 PC 에만** 있으면 됩니다. 앱만 실행하는 PC 에는 `client.properties` 만 두세요.
 - `map.properties` 가 없으면 지도 API 없이 동작합니다. (등록된 장소 7곳 + 직선거리 x 1.25 + 그림 지도)
 
 ### 2-5. 연결 확인
@@ -108,10 +111,39 @@ source C:/경로/Java_Project_Texi/Texi/integration_seed.sql
 
 ## 3. 실행하기
 
-**`taxi.gui.TaxiSharePrototype`** 우클릭 → `Run As → Java Application`
+실행 방법은 두 가지입니다. **시연·사용자 테스트는 서버 모드를 씁니다.**
 
-- 켜자마자 DB 연결을 확인합니다. MySQL 이 꺼져 있으면 안내창이 뜹니다.
-- 1분마다 출발 시간이 지난 대기 요청을 자동으로 "만료" 처리합니다.
+```
+서버 모드 (3계층):  앱(Swing) ──HTTP──▶ TaxiServer ──JDBC──▶ MySQL     ← 앱에 DB 비밀번호가 없음
+직접 모드 (2계층):  앱(Swing) ─────────────JDBC─────────────▶ MySQL     ← 서버에 문제가 있을 때 비상용
+```
+
+### 서버 모드 (기본)
+
+1. **서버 켜기**: `taxi.server.TaxiServer` 우클릭 → `Run As → Java Application`
+   - 콘솔에 `서버 시작: http://localhost:8090/api/` 가 나오면 켜진 것입니다. 이 창은 켜 둡니다.
+   - 서버 PC 의 `Texi` 폴더에 `db.properties`(필수), `map.properties`(선택)가 있어야 합니다.
+   - 시간이 지난 대기 호출은 서버가 1분마다 "만료" 처리합니다.
+2. **앱 설정**: `Texi` 폴더에 `client.properties` 를 만들고 서버 주소를 적습니다.
+   ```
+   server.url=http://localhost:8090
+   ```
+3. **앱 켜기**: `taxi.gui.TaxiSharePrototype` 우클릭 → `Run As → Java Application`
+   - 콘솔 첫 줄이 `[실행 모드] 서버 모드: http://localhost:8090` 이면 맞습니다.
+   - 서버가 꺼져 있으면 켜자마자 "서버에 연결하지 못했습니다" 안내창이 뜹니다.
+
+**다른 PC 에서 접속하기** (사용자 테스트를 여러 PC 로 할 때)
+
+1. 서버 PC 에서 `cmd` → `ipconfig` → "IPv4 주소" 확인 (예: `192.168.0.15`)
+2. 앱 PC 의 `client.properties` 에 `server.url=http://192.168.0.15:8090`
+3. 서버를 처음 켤 때 Windows 방화벽 창이 뜨면 **개인 네트워크 허용**을 누릅니다.
+4. 두 PC 가 같은 와이파이(같은 네트워크)에 있어야 합니다. 앱 PC 에는 MySQL 이 없어도 됩니다.
+
+### 직접 모드 (비상용)
+
+`client.properties` 를 지우거나 `server.url=` 을 비워 두면, 앱이 예전처럼 MySQL 에 바로 접속합니다.
+서버가 켜지지 않는 등 문제가 있을 때 시연을 이어 가는 용도입니다. (`db.properties` 필요)
+
 - 창 아이콘은 `Texi/taxi_icon.png` 를 씁니다. (없으면 기본 아이콘)
 
 ### 시연 흐름 (선문대학교 → 천안터미널)
@@ -127,7 +159,7 @@ source C:/경로/Java_Project_Texi/Texi/integration_seed.sql
 
 ### 두 사람이 동시에 쓰는 테스트
 
-`TaxiSharePrototype` 을 **두 번 실행**하면 창이 두 개 뜹니다. (각자 다른 로그인)
+서버를 켠 상태에서 `TaxiSharePrototype` 을 **두 번 실행**하면 창이 두 개 뜹니다. (각자 다른 로그인)
 같은 성별의 새 계정 두 개로 같은 경로를 호출하면, 서로 매칭 → 한 명이 수락하면 "다른 동승자를 기다리고 있어요" → 둘 다 수락하면 자동으로 탑승중이 됩니다. (3초마다 상태 확인)
 
 ---
@@ -159,7 +191,8 @@ source C:/경로/Java_Project_Texi/Texi/integration_seed.sql
 
 | 테스트 | 위치 | 확인하는 것 | DB |
 |---|---|---|---|
-| `AppServiceTest` | taxi.app | 호출→매칭→탑승→결제→평점·신고, 회원가입, 프로필, 만료·재호출·거절 (59개) | 필요 |
+| `AppServiceTest` | taxi.app | 호출→매칭→탑승→결제→평점·신고, 회원가입, 프로필, 만료·재호출·거절, 일행 인원 (63개) | 필요 |
+| `RemoteFlowTest` | taxi.server | **서버 모드** 전체 흐름(두 명) + 보안(토큰 없음·가짜 토큰·로그아웃한 토큰·남의 번호·큰 요청 거절) (45개). 서버를 스스로 켜므로 따로 켤 필요 없음 | 필요 |
 | `SameGenderTest` | taxi | 동성끼리만 후보·매칭 (7개) | 필요 |
 | `ReportPenaltyTest` | taxi | 서로 다른 3명 신고 → 정지 (25개) | 필요 |
 | `ReviewSmokeTest` | taxi | 평점·신고 저장 규칙 (12개) | 필요 |
@@ -237,12 +270,14 @@ Texi/
 ├─ integration_seed.sql      ★ DB 초기화 + 시연 데이터 (이것만 실행)
 ├─ anonymize.sql             사용자 테스트 데이터 비식별 사본 만들기
 ├─ schema.sql, *_migration.sql   빈 DB 용 테이블 구조
-├─ db.properties.example, map.properties.example
+├─ db.properties.example, map.properties.example, client.properties.example, server.properties.example
 ├─ taxi_icon.png
 ├─ lib/mysql-connector-j-26.10.0.jar
 └─ src/
    ├─ taxi/gui/        화면 (Swing). TaxiSharePrototype 이 시작점
-   ├─ taxi/app/        서버 A 역할: AppService (화면이 부르는 유일한 창구), Session, MatchView ...
+   ├─ taxi/server/     TaxiServer (서버 A 역할, HTTP 서버), RemoteFlowTest
+   ├─ taxi/app/        AppService (화면이 부르는 유일한 창구, 서버 안에서는 사람마다 하나),
+   │                   RemoteAppService (서버 모드에서 HTTP 로 서버에 부탁), ApiJson (JSON 변환), Session, MatchView ...
    ├─ taxi/algorithm/  ScoreBasedMatcher (점수 기반), RuleBasedMatcher (규칙 기반)
    │   └─ sim/         가상 사용자 생성기, 시뮬레이터, 성능 비교
    ├─ taxi/map/        카카오 지도 API (MapService, KakaoMapClient, 경로 선 MapProjection·RouteOverlay)
@@ -254,9 +289,10 @@ Texi/
    └─ Texi_signup/     개인정보·위치정보 동의
 ```
 
-흐름: `화면(gui) → AppService(app) → 알고리즘(algorithm) / 지도(map) / DAO·Service → MySQL`
+흐름 (서버 모드):
+`화면(gui) → RemoteAppService ──HTTP──▶ TaxiServer → AppService → 알고리즘 / 지도 / DAO·Service → MySQL`
 
-화면은 DB 나 알고리즘을 직접 부르지 않고 `AppService` 만 부릅니다. DB·지도 작업은 `BackgroundTask`(SwingWorker)로 뒤에서 실행해서 화면이 멈추지 않게 했습니다.
+화면은 DB 나 알고리즘을 직접 부르지 않고 `AppService` 만 부릅니다. 서버 모드에서는 `AppService.getInstance()` 가 `RemoteAppService`(AppService 를 상속)를 돌려주므로 화면 코드는 두 모드에서 같습니다. 예상 요금·지도 그리기는 DB 를 쓰지 않아서 앱 PC 에서 바로 계산합니다. DB·지도 작업은 `BackgroundTask`(SwingWorker)로 뒤에서 실행해서 화면이 멈추지 않게 했습니다.
 
 ### 입력 규칙 (AuthService)
 
@@ -269,9 +305,28 @@ Texi/
 | 동승 스타일 | 100자 이하, 선택 |
 | 합승 요청 | 1~3명, 같은 시간대에 진행 중인 요청 1개만 |
 
+### 보안 구조 (서버 모드)
+
+| 위협 | 막는 방법 |
+|---|---|
+| 앱 파일에서 DB 비밀번호를 꺼내 DB 에 직접 접속 | 앱에는 DB 계정이 없음 (`db.properties` 는 서버 PC 에만). 앱은 서버가 열어 둔 기능만 쓸 수 있음 |
+| 남인 척 요청 (회원 번호를 바꿔 보내기) | 로그인하면 256비트 무작위 토큰 발급. 서버는 요청 본문의 회원 번호를 쓰지 않고 토큰으로 사람을 찾음 |
+| 로그인 없이 기능 호출, 가짜·만료된 토큰 | 401 거절. 로그아웃하거나 2시간 동안 요청이 없으면 토큰 폐기 |
+| SQL 인젝션 | 모든 SQL 이 `PreparedStatement` 의 `?` 로 값을 넘김 + 입력 형식 검사 |
+| 아주 큰 요청으로 서버 메모리 채우기 | 요청 본문 64KB 제한 (413) |
+| 비밀번호 유출 | PBKDF2-SHA256(65,536회, 솔트 16바이트) 해시로만 저장, 서버 응답에 해시를 넣지 않음 |
+
+남은 한계: 통신이 암호화되지 않은 HTTP 입니다(같은 와이파이 안에서 엿볼 수 있음, 실서비스라면 HTTPS). 로그인 시도 횟수 제한이 없습니다.
+서버 PC 의 `db.properties` 에는 root 대신 권한을 줄인 계정을 쓰는 것을 권장합니다:
+```sql
+CREATE USER 'taxi_app'@'localhost' IDENTIFIED BY '강한비밀번호로바꾸기';
+GRANT SELECT, INSERT, UPDATE ON taxi_share.* TO 'taxi_app'@'localhost';
+```
+
 ### 계획서와 다르게 구현한 점
 
-- **서버 A (Spring Boot + WebSocket)** → 같은 프로그램 안의 `AppService` 로 대신했습니다. 매칭 결과는 WebSocket 푸시 대신 **3초마다 DB 를 확인(폴링)** 해서 화면에 반영합니다.
+- **서버 A (Spring Boot + WebSocket)** → JDK 에 들어 있는 HTTP 서버로 만든 `TaxiServer` 를 씁니다. 매칭 결과는 WebSocket 푸시 대신 **앱이 3초마다 서버에 물어보는 방식(폴링)** 으로 화면에 반영합니다.
+  - Spring 대신 JDK HTTP 서버를 쓴 이유: 추가 설치 없이 기존 `AppService`·DAO·점수 기반 매칭을 그대로 서버 안에서 쓸 수 있고, 4주차 일정 안에 끝까지 테스트할 수 있었기 때문입니다.
   - 서버 A 담당이 만든 Spring Boot STOMP 서버는 저장소의 `server-a/` 폴더에 있습니다 (실행 방법은 저장소 루트 README).
   - Swing 앱에 연결하지 않은 이유
     1. 서버 A는 메모리에만 저장하고, Swing 앱은 MySQL(회원·요청·매칭·평점·신고)을 기준으로 동작합니다. 연결하려면 두 쪽의 데이터를 맞추는 작업이 필요합니다.
@@ -297,3 +352,7 @@ Texi/
 | `No suitable driver found` | MySQL jar 가 Build Path 에 없음 → `lib/` 의 jar 우클릭 → Build Path → Add to Build Path |
 | 지도가 "예시 지도"로만 나옴 | `map.properties` 없음/키 오류. Console 의 `[지도]` 줄 확인. 401 = 키 오류, 403 = 카카오맵 사용 설정 OFF |
 | 받은 뒤 빨간 X 가 남아 있음 | 프로젝트 클릭 → **F5** (새로고침) |
+| "서버에 연결하지 못했습니다" | `TaxiServer` 가 꺼져 있음, 또는 `client.properties` 의 주소·포트가 틀림. 다른 PC 면 같은 와이파이인지, 서버 PC 방화벽에서 허용했는지 확인 |
+| 서버 콘솔에 `Address already in use` | 8090 포트를 다른 프로그램이 씀 → `server.properties` 에 `server.port=8091`, 앱의 `client.properties` 도 8091 로 |
+| 쓰던 중 "로그인이 필요합니다. 다시 로그인해 주세요." | 서버를 다시 켰거나 2시간 동안 요청이 없어서 로그인이 끊김 → 프로필에서 로그아웃 후 다시 로그인 |
+| 콘솔에 `[실행 모드] 직접 모드` 가 나옴 | `Texi` 폴더에 `client.properties` 가 없음 (의도한 게 아니면 만들기) |

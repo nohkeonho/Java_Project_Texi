@@ -4,13 +4,10 @@ import javax.swing.*;
 import java.awt.*;
 
 import java.io.File;
-import java.sql.Connection;
-import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 
 import taxi.app.AppService;
-import taxi.db.DBConnection;
 import taxi.model.Member;
 
 public class TaxiSharePrototype extends JFrame {
@@ -97,6 +94,9 @@ public class TaxiSharePrototype extends JFrame {
      * 만료 처리는 사용자가 신경 쓸 일이 아니라서, 실패해도 알림창 없이 Console 에만 남긴다.
      */
     private void startExpireTimer() {
+        if (AppService.getInstance().isRemote()) {
+            return;   // 서버 모드: 만료 처리는 서버(TaxiServer)가 1분마다 한다
+        }
         Timer timer = new Timer(EXPIRE_INTERVAL_MS, e -> expireOldRequests());
         timer.setInitialDelay(0);   // 프로그램을 켜자마자 한 번 정리
         timer.start();
@@ -131,23 +131,18 @@ public class TaxiSharePrototype extends JFrame {
     }
 
     /**
-     * 프로그램을 켜자마자 DB 에 연결되는지 확인한다.
-     * 로그인 버튼을 누른 뒤에야 "DB 오류" 를 보는 것보다, 처음에 무엇을 고쳐야 하는지 알려 주는 편이 낫다.
+     * 프로그램을 켜자마자 "일할 준비가 됐는지" 확인한다.
+     *   직접 모드: MySQL 에 연결되는지 / 서버 모드: TaxiServer 가 켜져 있는지
+     * 로그인 버튼을 누른 뒤에야 오류를 보는 것보다, 처음에 무엇을 고쳐야 하는지 알려 주는 편이 낫다.
      */
-    private void checkDatabaseOnStartup() {
+    private void checkBackendOnStartup() {
         new SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() {
-                try (Connection con = DBConnection.getConnection()) {
-                    return null;   // 문제 없음
-                } catch (SQLException e) {
-                    System.err.println("[시작 확인] DB 연결 실패: " + e.getMessage());
-                    return "MySQL 에 연결하지 못했습니다.\n"
-                            + "· MySQL 서버가 켜져 있는지\n"
-                            + "· db.properties 의 주소·아이디·비밀번호가 맞는지 확인해 주세요.\n\n"
-                            + "(DB 를 고친 뒤 다시 로그인하면 됩니다)";
+                try {
+                    return AppService.getInstance().checkBackend();   // 문제 없으면 null
                 } catch (ExceptionInInitializerError | NoClassDefFoundError e) {
-                    return ErrorMessages.toUserMessage(e);
+                    return ErrorMessages.toUserMessage(e);            // db.properties 가 없을 때
                 }
             }
 
@@ -253,7 +248,7 @@ public class TaxiSharePrototype extends JFrame {
         SwingUtilities.invokeLater(() -> {
             TaxiSharePrototype frame = new TaxiSharePrototype();
             frame.setVisible(true);
-            frame.checkDatabaseOnStartup();
+            frame.checkBackendOnStartup();
         });
     }
 

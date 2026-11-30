@@ -1,6 +1,10 @@
 package taxi.app;
 
 import java.awt.image.BufferedImage;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -9,6 +13,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import Login_API.auth.AuthException;
 import Login_API.auth.AuthService;
@@ -26,6 +31,7 @@ import taxi.map.MapService;
 import taxi.dao.RatingDAO;
 import taxi.dao.RideMatchDAO;
 import taxi.dao.RideRequestDAO;
+import taxi.db.DBConnection;
 import taxi.model.MatchMember;
 import taxi.model.Member;
 import taxi.model.PenaltyResult;
@@ -51,6 +57,12 @@ import taxi.service.ReportService;
  *       JOptionPane.showMessageDialog(this, e.getMessage());   // 오류 문구를 그대로 보여 주면 된다
  *   }
  *
+ * [실행 모드 두 가지]  (4주차: 3계층 구조로 바꾸면서 추가)
+ *   - 서버 모드 : Texi 폴더에 client.properties 가 있고 server.url 이 적혀 있으면
+ *                 getInstance() 가 RemoteAppService 를 돌려준다. → 앱은 DB 에 접속하지 않고 TaxiServer 에 부탁한다.
+ *                 서버(TaxiServer) 안에서는 로그인한 사람마다 이 클래스(AppService)가 하나씩 돌아간다.
+ *   - 직접 모드 : client.properties 가 없으면 예전처럼 앱이 MySQL 에 바로 접속한다. (서버 문제 시 비상용)
+ *
  * [주의] DB 를 쓰는 메서드는 시간이 걸릴 수 있다. 화면이 멈추지 않도록 SwingWorker 안에서 부르는 것을 권장한다.
  */
 public class AppService {
@@ -62,10 +74,56 @@ public class AppService {
     private static final double MAX_DETOUR_RATIO = 1.3;
 
     // ---- 싱글톤: 프로그램 전체에서 AppService(=로그인 상태)는 하나만 있어야 한다 ----
-    private static final AppService INSTANCE = new AppService();
+    private static final AppService INSTANCE = createForThisPc();
 
     public static AppService getInstance() {
         return INSTANCE;
+    }
+
+    /** 앱 설정 파일. Texi 폴더(프로그램을 실행하는 폴더)에 둔다. */
+    public static final String CLIENT_CONFIG_FILE = "client.properties";
+
+    /**
+     * client.properties 의 server.url 을 보고 실행 모드를 고른다.
+     *   있으면 서버 모드(RemoteAppService), 없거나 비어 있으면 직접 모드(이 클래스).
+     */
+    private static AppService createForThisPc() {
+        String url = null;
+        Properties p = new Properties();
+        try (InputStream in = new FileInputStream(CLIENT_CONFIG_FILE)) {
+            p.load(in);
+            url = p.getProperty("server.url");
+        } catch (IOException e) {
+            // 파일이 없으면 직접 모드
+        }
+        if (url != null && !url.isBlank()) {
+            System.out.println("[실행 모드] 서버 모드: " + url.trim());
+            return new RemoteAppService(url.trim());
+        }
+        System.out.println("[실행 모드] 직접 모드 (client.properties 없음 → 앱이 MySQL 에 바로 접속)");
+        return new AppService();
+    }
+
+    /** 서버 모드(RemoteAppService)면 true. 화면이 시작 확인 문구를 고를 때 쓴다. */
+    public boolean isRemote() {
+        return false;
+    }
+
+    /**
+     * 앱을 켤 때 "일할 준비가 됐는지" 확인. 문제가 없으면 null, 있으면 사용자에게 보여 줄 문구.
+     *   직접 모드: MySQL 에 연결되는지 / 서버 모드(RemoteAppService): 서버가 켜져 있는지
+     * db.properties 가 없을 때 나는 ExceptionInInitializerError 는 그대로 던진다 (화면이 따로 안내).
+     */
+    public String checkBackend() {
+        try (Connection con = DBConnection.getConnection()) {
+            return con.isValid(2) ? null : "MySQL 연결이 바로 끊어졌습니다. MySQL 서버 상태를 확인해 주세요.";
+        } catch (SQLException e) {
+            System.err.println("[시작 확인] DB 연결 실패: " + e.getMessage());
+            return "MySQL 에 연결하지 못했습니다.\n"
+                    + "· MySQL 서버가 켜져 있는지\n"
+                    + "· db.properties 의 주소·아이디·비밀번호가 맞는지 확인해 주세요.\n\n"
+                    + "(DB 를 고친 뒤 다시 로그인하면 됩니다)";
+        }
     }
 
     // ---- 사용하는 부품들 ----
@@ -88,6 +146,15 @@ public class AppService {
 
     /** 테스트에서 새 객체를 만들 수 있도록 열어 둠. 화면에서는 getInstance() 를 쓸 것. */
     AppService() {
+    }
+
+    /**
+     * 서버(TaxiServer)용: 로그인한 사람마다 AppService 를 하나씩 만든다.
+     * AppService 안의 Session 이 "누가 로그인했고 어떤 호출·매칭이 진행 중인지" 를 들고 있으므로,
+     * 서버에서는 사람마다 따로 있어야 서로 섞이지 않는다.
+     */
+    public static AppService newServerSession() {
+        return new AppService();
     }
 
     public Session getSession() {

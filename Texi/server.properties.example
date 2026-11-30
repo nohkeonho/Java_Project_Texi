@@ -1,0 +1,3 @@
+# 서버(TaxiServer) 설정. 포트를 바꿀 때만 server.properties 로 복사해서 Texi 폴더에 둔다. (없으면 8090)
+# 바꿨다면 앱의 client.properties 의 server.url 포트도 똑같이 바꾼다.
+server.port=8090
