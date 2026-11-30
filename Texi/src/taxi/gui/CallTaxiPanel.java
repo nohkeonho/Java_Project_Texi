@@ -155,7 +155,8 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         bottomSheet.add(handleBar);
         bottomSheet.add(Box.createVerticalStrut(14));
 
-        JLabel paxTitle = UIComponents.createLabel("탑승 인원", 13, Font.BOLD, TaxiSharePrototype.TEXT_GRAY);
+        // "인원" 을 택시 전체 인원으로 오해하지 않게: 나를 포함한 "우리 일행" 수다. 나머지 자리는 합승 상대로 채운다
+        JLabel paxTitle = UIComponents.createLabel("탑승 인원 (나 포함 일행)", 13, Font.BOLD, TaxiSharePrototype.TEXT_GRAY);
         paxTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         bottomSheet.add(paxTitle);
         bottomSheet.add(Box.createVerticalStrut(8));

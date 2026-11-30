@@ -409,12 +409,17 @@ public class ScoreBasedMatcher {
         return true;
     }
 
+    /**
+     * 거리 비례 요금 분담. 각 요청의 몫 = (혼자 갈 때 거리 × 일행 인원) 비율.
+     * [4주차 수정] 예전에는 거리만 봐서, 3명 일행과 혼자 탄 사람이 같은 금액을 냈다(3명이 1명 몫만 냄).
+     *              자리를 차지한 사람 수만큼 내도록 인원을 곱한다. (호출 화면 예상 요금도 인원 비례)
+     */
     public Map<String, Integer> calculateProportionalFare(List<UserRequest> users, int totalFare) {
         Map<String, Double> soloDistances = new HashMap<>();
         double totalSoloDist = 0.0;
 
         for (UserRequest u : users) {
-            double d = calculateDistanceKm(u.origin, u.destination);
+            double d = calculateDistanceKm(u.origin, u.destination) * Math.max(1, u.passengerCount);
             soloDistances.put(u.userId, d);
             totalSoloDist += d;
         }

@@ -346,10 +346,14 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
         int partnerCount = match.getPartners().size();
 
         // 동승자 목록: "1. 이예빈 ★4.8 (5)" 처럼 탑승 순서·평점과 함께
+        // 한 줄 = 요청 1건이라, 2~3명 일행이면 "· 일행 2명" 을 붙여야 실제 인원이 보인다
         StringBuilder names = new StringBuilder("<html>");
         for (MatchView.Rider r : match.getRiders()) {
             names.append(r.getPickupOrder()).append(". ").append(r.getNickname());
             names.append(r.isMe() ? " (나)" : " <font color='#787878'>" + r.getRatingText() + "</font>");
+            if (r.getPassengerCount() > 1) {
+                names.append(" · 일행 ").append(r.getPassengerCount()).append("명");
+            }
             if (!r.isMe() && !r.isAccepted()) {
                 names.append(" <font color='#E1412D'>수락 대기</font>");
             }
@@ -357,9 +361,11 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
         }
         names.append("</html>");
         partnerNameLabel.setText(names.toString());
-        partnerStyleLabel.setText(String.format("<html>총 %,d원 중 <b>내 몫 %,d원</b> · %.1fkm · 매칭 점수 %.1f점</html>",
-                match.getTotalFare(), match.getMyFare(), match.getTotalDistanceM() / 1000.0,
-                match.getMatchScore() == null ? 0.0 : match.getMatchScore()));
+        // 한 줄로 쓰면 카드 폭을 넘어 "매칭 점 / 수" 처럼 단어 중간에서 끊겨서 두 줄로 나눈다
+        partnerStyleLabel.setText(String.format("<html>총 %d명 탑승 · %.1fkm · 매칭 점수 %.1f점<br>총 %,d원 중 <b>내 몫 %,d원</b></html>",
+                match.getTotalPassengers(), match.getTotalDistanceM() / 1000.0,
+                match.getMatchScore() == null ? 0.0 : match.getMatchScore(),
+                match.getTotalFare(), match.getMyFare()));
         partnerInfoCard.setVisible(true);
         tripSummaryLabel.setText(String.format("%s → %s · 내 결제 금액 %,d원",
                 myOrigin(match), match.getDestinationName(), match.getMyFare()));

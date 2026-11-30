@@ -430,7 +430,7 @@ public class AppService {
             }
             int soloFare = estimateSoloFare(me.getOriginName(), match.getDestinationName());
             return new RideReceipt(me.getOriginName(), match.getDestinationName(), me.getFareShare(),
-                    match.getTotalFare(), soloFare, match.getRiders().size(), match.getTotalDistanceM(),
+                    match.getTotalFare(), soloFare, match.getTotalPassengers(), match.getTotalDistanceM(),
                     match.getPartners());
         } catch (SQLException e) {
             throw AppException.db(e);
@@ -885,7 +885,7 @@ public class AppService {
                     session.isLoggedIn() && mm.getMemberId() == session.getMemberId(),
                     mm.getResponse() == MatchMember.Response.ACCEPTED,
                     m.getAvgRating(), m.getRatingCount(),
-                    r.getOriginLat(), r.getOriginLng()));
+                    r.getOriginLat(), r.getOriginLng(), r.getPassengerCount()));
         }
         return new MatchView(matchId, match.getStatus(), destination,
                 match.getTotalFare() == null ? 0 : match.getTotalFare(),

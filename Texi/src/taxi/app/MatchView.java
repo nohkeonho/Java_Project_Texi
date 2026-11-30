@@ -27,10 +27,11 @@ public class MatchView {
         private final int ratingCount;     // 받은 평점 개수
         private final double originLat;    // 타는 곳 좌표 (지도에 마커를 찍을 때 사용)
         private final double originLng;
+        private final int passengerCount;  // 이 요청으로 함께 타는 인원 (본인 포함, 1~3). 카드 1줄 = 요청 1건이므로 따로 보여 줘야 한다
 
         Rider(long memberId, String nickname, String originName, int pickupOrder,
               int fareShare, boolean me, boolean accepted, double avgRating, int ratingCount,
-              double originLat, double originLng) {
+              double originLat, double originLng, int passengerCount) {
             this.memberId = memberId;
             this.nickname = nickname;
             this.originName = originName;
@@ -42,6 +43,7 @@ public class MatchView {
             this.ratingCount = ratingCount;
             this.originLat = originLat;
             this.originLng = originLng;
+            this.passengerCount = passengerCount;
         }
 
         public long getMemberId() { return memberId; }
@@ -55,6 +57,7 @@ public class MatchView {
         public int getRatingCount() { return ratingCount; }
         public double getOriginLat() { return originLat; }
         public double getOriginLng() { return originLng; }
+        public int getPassengerCount() { return passengerCount; }
 
         /** 화면 표시용 평점 문구. 예) "★4.8 (5)" / 평점이 없으면 "신규" */
         public String getRatingText() {
@@ -134,6 +137,18 @@ public class MatchView {
             }
         }
         return count;
+    }
+
+    /**
+     * 이 택시에 실제로 타는 사람 수 (모든 요청의 일행 인원 합).
+     * getRiders().size() 는 "요청 건수" 라서, 2명 일행이 있으면 사람 수보다 작다.
+     */
+    public int getTotalPassengers() {
+        int total = 0;
+        for (Rider r : riders) {
+            total += r.getPassengerCount();
+        }
+        return total;
     }
 
     /** 나를 뺀 동승자 목록 (평점·신고 대상) */

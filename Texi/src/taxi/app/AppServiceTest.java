@@ -271,6 +271,26 @@ public class AppServiceTest {
                         + stay.getSession().getRequestId())));
         stay.cancelRequest();
 
+        // (2-3) [4주차 버그 수정] 일행 인원: "2명" 으로 호출하면 카드는 2줄이어도 실제 탑승은 3명,
+        //       요금은 사람 수에 비례해야 한다 (예전에는 2명 일행과 혼자 탄 사람이 같은 금액을 냈다)
+        AppService group = newMember("gp" + stamp, "일행" + stamp);
+        group.requestRide("선문대학교", "천안아산역", 2);
+        AppService single = newMember("sg" + stamp, "혼자" + stamp);
+        single.requestRide("선문대학교", "천안아산역", 1);
+        MatchView party = single.findMatch();
+        int groupFare = 0;
+        int singleFare = 0;
+        for (MatchView.Rider r : party.getRiders()) {
+            if (r.getPassengerCount() == 2) groupFare = r.getFareShare();
+            else singleFare = r.getFareShare();
+        }
+        check("카드는 요청 2건(2줄), 실제 탑승은 3명",
+                party.getRiders().size() == 2 && party.getTotalPassengers() == 3);
+        check("2명 일행이 혼자 탄 사람의 약 2배를 냄 (같은 출발지·목적지)",
+                Math.abs(groupFare - 2 * singleFare) <= 20 && groupFare + singleFare == party.getTotalFare());
+        single.rejectMatch();
+        group.cancelRequest();
+
         // (3) 로그아웃하면 대기 중인 호출 취소
         AppService c = newMember("lo" + stamp, "로그" + stamp);
         long waitingId = c.requestRide("선문대학교", "천안역", 1);
