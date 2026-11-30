@@ -1,5 +1,5 @@
 # 앱(Swing)이 접속할 서버 주소. 이 파일을 client.properties 로 복사해서 Texi 폴더에 둔다.
-#  - 같은 PC 에서 서버를 켰으면 그대로
-#  - 다른 PC 의 서버에 접속하면 그 PC 의 IP (cmd → ipconfig → IPv4 주소)
+#  - 서버 A (Spring, server-a) 를 켰으면 8081, 비상용 TaxiServer 를 켰으면 8090
+#  - 다른 PC 의 서버에 접속하면 localhost 대신 그 PC 의 IP (cmd → ipconfig → IPv4 주소)
 #  - 이 줄을 지우거나 비우면 "직접 모드" (앱이 MySQL 에 바로 접속, db.properties 필요)
-server.url=http://localhost:8090
+server.url=http://localhost:8081

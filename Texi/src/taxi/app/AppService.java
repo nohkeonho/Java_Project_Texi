@@ -74,10 +74,17 @@ public class AppService {
     private static final double MAX_DETOUR_RATIO = 1.3;
 
     // ---- 싱글톤: 프로그램 전체에서 AppService(=로그인 상태)는 하나만 있어야 한다 ----
-    private static final AppService INSTANCE = createForThisPc();
+    /**
+     * 처음 getInstance() 를 부를 때 만든다 (Holder 방식의 지연 생성).
+     * 서버(TaxiServer, Spring)는 getInstance() 를 쓰지 않으므로, 서버에서는 앱용 client.properties 를 읽지 않는다.
+     * (클래스 안의 클래스는 처음 쓰일 때 초기화된다는 자바 규칙을 이용한 것. 스레드에도 안전하다)
+     */
+    private static final class Holder {
+        static final AppService INSTANCE = createForThisPc();
+    }
 
     public static AppService getInstance() {
-        return INSTANCE;
+        return Holder.INSTANCE;
     }
 
     /** 앱 설정 파일. Texi 폴더(프로그램을 실행하는 폴더)에 둔다. */

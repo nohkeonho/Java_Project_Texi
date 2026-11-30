@@ -96,7 +96,7 @@ source C:/경로/Java_Project_Texi/Texi/integration_seed.sql
 | `db.properties` | `db.properties.example` 복사 → `db.password=` 에 본인 MySQL 비밀번호 | **필수** |
 | `map.properties` | `map.properties.example` 복사 → `kakao.rest.key=` 에 카카오 REST API 키 ([7번](#7-카카오-지도-api-설정-선택)) | 선택 |
 | `client.properties` | `client.properties.example` 복사 → `server.url=` 에 서버 주소 ([3번](#3-실행하기)) | 서버 모드에서 필수 |
-| `server.properties` | `server.properties.example` 복사 → 포트를 바꿀 때만 | 선택 (기본 8090) |
+| `server.properties` | `server.properties.example` 복사 → TaxiServer(비상용) 포트를 바꿀 때만 | 선택 (기본 8090) |
 
 - 모두 **`Texi` 폴더**(이 README 와 같은 위치)에 둡니다. 프로그램은 실행하는 폴더에서 찾습니다.
 - 비밀번호·키·PC마다 다른 주소가 들어 있어서 `.gitignore` 로 제외되어 있습니다. **절대 커밋하지 마세요.**
@@ -114,28 +114,30 @@ source C:/경로/Java_Project_Texi/Texi/integration_seed.sql
 실행 방법은 두 가지입니다. **시연·사용자 테스트는 서버 모드를 씁니다.**
 
 ```
-서버 모드 (3계층):  앱(Swing) ──HTTP──▶ TaxiServer ──JDBC──▶ MySQL     ← 앱에 DB 비밀번호가 없음
+서버 모드 (3계층):  앱(Swing) ──HTTP──▶ 서버 A (Spring) 또는 TaxiServer ──JDBC──▶ MySQL   ← 앱에 DB 비밀번호가 없음
 직접 모드 (2계층):  앱(Swing) ─────────────JDBC─────────────▶ MySQL     ← 서버에 문제가 있을 때 비상용
 ```
 
 ### 서버 모드 (기본)
 
-1. **서버 켜기**: `taxi.server.TaxiServer` 우클릭 → `Run As → Java Application`
-   - 콘솔에 `서버 시작: http://localhost:8090/api/` 가 나오면 켜진 것입니다. 이 창은 켜 둡니다.
+1. **서버 켜기** (둘 중 하나, 앱 입장에서는 똑같이 동작)
+   - **서버 A (Spring, 기본)**: 저장소 루트 README 의 "서버 A 실행" 대로 켭니다. 주소 `http://localhost:8081`
+   - **TaxiServer (JDK 내장, 비상용)**: `taxi.server.TaxiServer` 우클릭 → `Run As → Java Application` → 콘솔에 `서버 시작` 이 나오면 됩니다. 주소 `http://localhost:8090`
+   - 서버 창은 켜 둡니다.
    - 서버 PC 의 `Texi` 폴더에 `db.properties`(필수), `map.properties`(선택)가 있어야 합니다.
    - 시간이 지난 대기 호출은 서버가 1분마다 "만료" 처리합니다.
-2. **앱 설정**: `Texi` 폴더에 `client.properties` 를 만들고 서버 주소를 적습니다.
+2. **앱 설정**: `Texi` 폴더에 `client.properties` 를 만들고 켠 서버의 주소를 적습니다.
    ```
-   server.url=http://localhost:8090
+   server.url=http://localhost:8081      ← 서버 A (TaxiServer 면 8090)
    ```
 3. **앱 켜기**: `taxi.gui.TaxiSharePrototype` 우클릭 → `Run As → Java Application`
-   - 콘솔 첫 줄이 `[실행 모드] 서버 모드: http://localhost:8090` 이면 맞습니다.
+   - 콘솔 첫 줄이 `[실행 모드] 서버 모드: http://localhost:8081` 이면 맞습니다.
    - 서버가 꺼져 있으면 켜자마자 "서버에 연결하지 못했습니다" 안내창이 뜹니다.
 
 **다른 PC 에서 접속하기** (사용자 테스트를 여러 PC 로 할 때)
 
 1. 서버 PC 에서 `cmd` → `ipconfig` → "IPv4 주소" 확인 (예: `192.168.0.15`)
-2. 앱 PC 의 `client.properties` 에 `server.url=http://192.168.0.15:8090`
+2. 앱 PC 의 `client.properties` 에 `server.url=http://192.168.0.15:8081` (TaxiServer 면 8090)
 3. 서버를 처음 켤 때 Windows 방화벽 창이 뜨면 **개인 네트워크 허용**을 누릅니다.
 4. 두 PC 가 같은 와이파이(같은 네트워크)에 있어야 합니다. 앱 PC 에는 MySQL 이 없어도 됩니다.
 
@@ -275,7 +277,9 @@ Texi/
 ├─ lib/mysql-connector-j-26.10.0.jar
 └─ src/
    ├─ taxi/gui/        화면 (Swing). TaxiSharePrototype 이 시작점
-   ├─ taxi/server/     TaxiServer (서버 A 역할, HTTP 서버), RemoteFlowTest
+   ├─ taxi/server/     ApiDispatcher (요청 처리: 토큰·기능 분기·오류 변환, 서버 A 와 TaxiServer 가 같이 씀),
+   │                   TaxiServer (JDK 내장 HTTP 서버, 비상용), RemoteFlowTest
+   ├─ taxi/db/         DBConnection, ConfigFiles (설정 폴더 지정: taxi.config.dir)
    ├─ taxi/app/        AppService (화면이 부르는 유일한 창구, 서버 안에서는 사람마다 하나),
    │                   RemoteAppService (서버 모드에서 HTTP 로 서버에 부탁), ApiJson (JSON 변환), Session, MatchView ...
    ├─ taxi/algorithm/  ScoreBasedMatcher (점수 기반), RuleBasedMatcher (규칙 기반)
@@ -284,13 +288,12 @@ Texi/
    ├─ taxi/dao/        SQL 실행 (MemberDAO, RideRequestDAO, RideMatchDAO, RatingDAO, ReportDAO ...)
    ├─ taxi/service/    평점·신고·신고 누적 규칙 (RatingService, ReportService, ReportPenaltyService)
    ├─ taxi/model/      테이블 한 행을 담는 클래스
-   ├─ taxi/db/         DBConnection (db.properties 읽기)
    ├─ Login_API/auth/  회원가입·로그인·프로필 (AuthService, PasswordHasher)
    └─ Texi_signup/     개인정보·위치정보 동의
 ```
 
 흐름 (서버 모드):
-`화면(gui) → RemoteAppService ──HTTP──▶ TaxiServer → AppService → 알고리즘 / 지도 / DAO·Service → MySQL`
+`화면(gui) → RemoteAppService ──HTTP──▶ 서버 A ApiController (또는 TaxiServer) → ApiDispatcher → AppService → 알고리즘 / 지도 / DAO·Service → MySQL`
 
 화면은 DB 나 알고리즘을 직접 부르지 않고 `AppService` 만 부릅니다. 서버 모드에서는 `AppService.getInstance()` 가 `RemoteAppService`(AppService 를 상속)를 돌려주므로 화면 코드는 두 모드에서 같습니다. 예상 요금·지도 그리기는 DB 를 쓰지 않아서 앱 PC 에서 바로 계산합니다. DB·지도 작업은 `BackgroundTask`(SwingWorker)로 뒤에서 실행해서 화면이 멈추지 않게 했습니다.
 
@@ -325,8 +328,9 @@ GRANT SELECT, INSERT, UPDATE ON taxi_share.* TO 'taxi_app'@'localhost';
 
 ### 계획서와 다르게 구현한 점
 
-- **서버 A (Spring Boot + WebSocket)** → JDK 에 들어 있는 HTTP 서버로 만든 `TaxiServer` 를 씁니다. 매칭 결과는 WebSocket 푸시 대신 **앱이 3초마다 서버에 물어보는 방식(폴링)** 으로 화면에 반영합니다.
-  - Spring 대신 JDK HTTP 서버를 쓴 이유: 추가 설치 없이 기존 `AppService`·DAO·점수 기반 매칭을 그대로 서버 안에서 쓸 수 있고, 4주차 일정 안에 끝까지 테스트할 수 있었기 때문입니다.
+- **서버 A (Spring Boot)** → 통합 서버로 연결했습니다 (`server-a/` 의 `ApiController` → `ApiDispatcher`). 다만 매칭 결과는 WebSocket 푸시 대신 **앱이 3초마다 서버에 물어보는 방식(폴링)** 으로 화면에 반영합니다.
+  - 서버 A 의 STOMP 매칭(메모리 대기열, 규칙 기반)은 별도 기능으로 그대로 두었고, 통합 앱의 매칭은 DB 와 점수 기반 매칭을 씁니다.
+  - 같은 요청 처리부(`ApiDispatcher`)를 JDK 내장 서버(`TaxiServer`)로도 띄울 수 있어서, Spring 서버에 문제가 있을 때 비상용으로 씁니다.
   - 서버 A 담당이 만든 Spring Boot STOMP 서버는 저장소의 `server-a/` 폴더에 있습니다 (실행 방법은 저장소 루트 README).
   - Swing 앱에 연결하지 않은 이유
     1. 서버 A는 메모리에만 저장하고, Swing 앱은 MySQL(회원·요청·매칭·평점·신고)을 기준으로 동작합니다. 연결하려면 두 쪽의 데이터를 맞추는 작업이 필요합니다.
@@ -353,6 +357,7 @@ GRANT SELECT, INSERT, UPDATE ON taxi_share.* TO 'taxi_app'@'localhost';
 | 지도가 "예시 지도"로만 나옴 | `map.properties` 없음/키 오류. Console 의 `[지도]` 줄 확인. 401 = 키 오류, 403 = 카카오맵 사용 설정 OFF |
 | 받은 뒤 빨간 X 가 남아 있음 | 프로젝트 클릭 → **F5** (새로고침) |
 | "서버에 연결하지 못했습니다" | `TaxiServer` 가 꺼져 있음, 또는 `client.properties` 의 주소·포트가 틀림. 다른 PC 면 같은 와이파이인지, 서버 PC 방화벽에서 허용했는지 확인 |
-| 서버 콘솔에 `Address already in use` | 8090 포트를 다른 프로그램이 씀 → `server.properties` 에 `server.port=8091`, 앱의 `client.properties` 도 8091 로 |
+| 서버 콘솔에 `Port 8081 was already in use` / `Address already in use` | 포트를 다른 프로그램이 씀 → 서버 A 는 `server-a/src/main/resources/application.properties` 의 `server.port`, TaxiServer 는 `server.properties` 의 `server.port` 를 바꾸고, 앱의 `client.properties` 포트도 똑같이 |
+| 서버 A 콘솔에 `db.properties 를 찾지 못했습니다` | `Texi` 폴더에 `db.properties` 가 없음 → 만들기 |
 | 쓰던 중 "로그인이 필요합니다. 다시 로그인해 주세요." | 서버를 다시 켰거나 2시간 동안 요청이 없어서 로그인이 끊김 → 프로필에서 로그아웃 후 다시 로그인 |
 | 콘솔에 `[실행 모드] 직접 모드` 가 나옴 | `Texi` 폴더에 `client.properties` 가 없음 (의도한 게 아니면 만들기) |

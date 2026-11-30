@@ -3,19 +3,39 @@
 택시 합승 앱 (JAVA응용프로젝트 PBL). 실행 방법·구조·테스트는 **[Texi/README.md](Texi/README.md)** 를 보세요.
 
 - `Texi/` : Java Swing 앱 (화면 + 서버 A 역할 + 서버 B DB + 매칭 알고리즘 통합). **시연은 이 프로젝트로 합니다.**
-- `server-a/` : 서버 A 담당(YunChan Bae)의 Spring Boot STOMP WebSocket 매칭 서버. `feature/backend-a` 브랜치를 커밋 기록과 함께 가져왔습니다. Swing 앱과는 **따로 실행하는 독립 프로젝트**이고, 지금 Swing 앱은 이 서버에 접속하지 않습니다 (이유는 [Texi/README.md](Texi/README.md)의 "계획서와 다르게 구현한 점").
+- `server-a/` : 서버 A 담당(YunChan Bae)의 Spring Boot 서버. `feature/backend-a` 브랜치를 커밋 기록과 함께 가져왔고, **Swing 앱이 접속하는 통합 서버**로 연결했습니다 (`/api/...`). 조원의 STOMP WebSocket 매칭(`/ws`)도 그대로 들어 있습니다.
 - 루트의 `build.gradle`, `src/` 등 : 서버 A의 예전(1주차) 버전과 이전 GUI 파일. 최신 서버 A는 `server-a/` 입니다.
 
 ## 서버 A 실행 (`server-a/`)
 
-- 필요: JDK 21, 인터넷 (처음 실행 때 Gradle과 Spring Boot를 내려받음)
-- Eclipse: `File → Import → Gradle → Existing Gradle Project` → 저장소 안의 **`server-a` 폴더** 선택
-- 명령줄: `server-a` 폴더에서 Windows는 `gradlew.bat bootRun`, macOS·Linux는 `sh gradlew bootRun`
-- 콘솔에 `Tomcat started on port 8080` 과 `Started TaxisharingApplication` 이 나오면 켜진 것입니다.
-- 실행되면 `ws://localhost:8080/ws` 로 STOMP 접속을 받습니다.
-  - 앱 → 서버: `/pub/match/request`, `/pub/match/cancel`, `/pub/match/status`
-  - 서버 → 앱: `/sub/match/{userId}`
+서버 A(Spring Boot)는 **통합 앱의 서버**입니다. Swing 앱의 모든 요청(로그인, 호출, 매칭, 평점 ...)이 이 서버를 거쳐 MySQL 로 갑니다.
+
+```
+Swing 앱 ──HTTP /api/...──▶ 서버 A (Spring, 8081) ──▶ ApiDispatcher → AppService → MySQL
+                             └─ STOMP /ws (조원이 만든 WebSocket 매칭, stomp_test.html 로 확인)
+```
+
+- 필요: JDK 21, 인터넷 (처음 실행 때 Gradle과 Spring Boot를 내려받음), `Texi/db.properties`
+- `server-a/build.gradle` 이 `Texi/src` 코드와 `Texi/lib` 의 MySQL 드라이버를 같이 컴파일합니다. (복사본이 아니라 같은 파일)
+- 포트는 **8081** 입니다 (`src/main/resources/application.properties`).
+
+**켜는 법 (둘 중 하나)**
+
+1. 명령 프롬프트: `server-a` 폴더에서 `gradlew.bat bootRun` (macOS·Linux 는 `sh gradlew bootRun`)
+   - 실행 폴더가 자동으로 `Texi` 가 되어 `db.properties`·`map.properties` 를 거기서 읽습니다.
+2. Eclipse: `File → Import → Gradle → Existing Gradle Project` → **`server-a` 폴더** → `TaxisharingApplication` 우클릭 → `Run As → Java Application`
+   - 실행 폴더가 `server-a` 라도 옆의 `../Texi` 에서 설정 파일을 찾습니다. (콘솔에 `[설정] ... 에서 읽습니다`)
+
+콘솔에 `Tomcat started on port 8081` 과 `Started TaxisharingApplication` 이 나오면 켜진 것입니다.
+
+**앱 연결**: `Texi/client.properties` 에 `server.url=http://localhost:8081` 을 적고 `TaxiSharePrototype` 을 실행합니다.
+
+**비상용 서버**: 서버 A 가 켜지지 않으면 `Texi` 프로젝트의 `taxi.server.TaxiServer` (JDK 내장 서버, 8090) 를 켜고 `server.url=http://localhost:8090` 으로 바꾸면 똑같이 동작합니다. 둘 다 같은 `ApiDispatcher` 를 씁니다.
+
+**조원의 STOMP 매칭 기능** (`/ws`, 그대로 동작)
+- 앱 → 서버: `/pub/match/request`, `/pub/match/cancel`, `/pub/match/status`, 서버 → 앱: `/sub/match/{userId}`
 - 규칙: 출발 시간 ±15분, 출발지 500m·도착지 1km 이내, 한 요청 1~3명, 한 차 최대 4명, 대기 10분이 지나면 만료(30초마다 확인)
+- 메모리 대기열로 동작하는 별도 기능이라 Swing 앱의 매칭(DB, 점수 기반)과는 데이터가 섞이지 않습니다.
 
 ### 사용자 2명으로 확인하기 (`server-a/stomp_test.html`)
 

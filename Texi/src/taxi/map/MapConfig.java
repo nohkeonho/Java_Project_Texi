@@ -48,7 +48,7 @@ public final class MapConfig {
     public static MapConfig load() {
         Properties p = new Properties();
         // 한글 주석이 있어도 깨지지 않게 UTF-8 로 읽는다
-        try (InputStreamReader in = new InputStreamReader(new FileInputStream(CONFIG_FILE), StandardCharsets.UTF_8)) {
+        try (InputStreamReader in = new InputStreamReader(new FileInputStream(taxi.db.ConfigFiles.file(CONFIG_FILE)), StandardCharsets.UTF_8)) {
             p.load(in);
         } catch (IOException e) {
             return disabled();
