@@ -19,7 +19,7 @@ import taxi.model.RideMatch;
  * 서버 모드(3계층) 통합 테스트: TaxiServer 를 켜고, 앱 역할(RemoteAppService) 두 명이 HTTP 로만 합승 전체 흐름을 진행한다.
  *
  * [실행 방법]
- *   1) 시드 넣기: source C:/temp/integration_seed.sql
+ *   1) 시드 넣기: source C:/Users/사용자이름/git/Java_Project_Texi/Texi/integration_seed.sql
  *   2) 이 파일 Run As → Java Application
  *      - 인자 없이 실행하면 서버를 이 프로그램 안에서 직접 켠다 (빈 포트 자동 선택).
  *      - 인자로 서버 주소를 주면(예: http://localhost:8090) 이미 켜 둔 서버에 접속만 한다.
