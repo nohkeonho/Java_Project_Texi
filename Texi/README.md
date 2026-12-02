@@ -70,12 +70,14 @@ Eclipse 에서 `File → Import → Git → Projects from Git → Clone URI`
 
 **`integration_seed.sql` 하나만 실행**하면 DB·테이블·테스트 데이터가 모두 만들어집니다.
 
-MySQL Command Line Client 에서:
+MySQL Command Line Client 에서 저장소의 파일을 **전체 경로**로 실행합니다. (복사본을 만들지 않으므로 Pull 만 하면 항상 최신)
 ```
-source C:/경로/Java_Project_Texi/Texi/integration_seed.sql
+source C:/Users/사용자이름/git/Java_Project_Texi/Texi/integration_seed.sql
 ```
-- 경로의 `\` 는 모두 `/` 로 바꾸고, **따옴표로 감싸지 않습니다.**
-- 경로에 한글·띄어쓰기가 있으면 실패할 수 있습니다 → 파일을 `C:/temp/` 에 복사해서 `source C:/temp/integration_seed.sql`
+- 예) Windows 사용자 이름이 `shrjs` 이면 `source C:/Users/shrjs/git/Java_Project_Texi/Texi/integration_seed.sql`
+- 내 PC 의 경로 확인: Eclipse 에서 `Texi` 프로젝트 우클릭 → `Properties → Resource → Location` 에 나온 경로 뒤에 `/integration_seed.sql`
+- 경로의 `\` 는 모두 `/` 로 바꾸고, **따옴표로 감싸지 않습니다.** 끝에 `;` 는 붙이지 않아도 됩니다.
+- 프롬프트가 `mysql>` 가 아니라 `->` 이면 앞 명령이 덜 끝난 것 → `\c` 입력 후 다시
 - MySQL Workbench 를 쓰면 파일을 열고 전체 실행(⚡)
 
 > ⚠ 이 파일은 `taxi_share` DB 를 **통째로 지우고 다시 만듭니다.**
@@ -352,7 +354,7 @@ GRANT SELECT, INSERT, UPDATE ON taxi_share.* TO 'taxi_app'@'localhost';
 | `Selection does not contain a main type` / `Editor does not contain a main type` | `Texi/src` 가 소스 폴더로 인식되지 않음 → [2-2](#2-2-texi-폴더를-자바-프로젝트로-열기) 대로 `Texi` 폴더를 자바 프로젝트로 다시 열기 |
 | `BufferedImage cannot be resolved`, 여러 패키지에 빨간 X | `module-info.java` 가 있음 → 지우고 `Project → Clean` |
 | `Failed to open file ... error: 2` (source 명령) | 경로가 틀림. Properties → Location 으로 경로 확인, `\` → `/` |
-| `Failed to open file ... error: 22` | 경로에 따옴표·한글·띄어쓰기 → `C:/temp/` 에 복사해서 실행 |
+| `Failed to open file ... error: 22` | 경로가 틀림(`사용자이름` 을 그대로 썼거나 `\` 를 안 바꿈), 또는 따옴표를 붙임 → `Properties → Resource → Location` 의 실제 경로를 `/` 로 바꿔서 다시 |
 | `AppServiceTest` 에서 `IndexOutOfBoundsException: Index 0 out of bounds` | 시드가 오래됐거나(6시간 경과) 이미 매칭에 써 버림 → `integration_seed.sql` 다시 실행 |
 | 매칭 후보가 하나도 안 나옴 | ① 시드 재실행 ② MySQL 서버 시간대가 KST 가 아님 → `SELECT NOW();` 가 한국 시간인지 확인, 아니면 `SET GLOBAL time_zone = '+09:00';` |
 | 시작하자마자 "MySQL 에 연결하지 못했습니다" | MySQL 서비스가 꺼짐, 또는 `db.properties` 의 비밀번호·주소 오류 |
