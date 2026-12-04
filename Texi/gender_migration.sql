@@ -3,6 +3,8 @@
 -- =====================================================================
 -- 실행 순서: schema.sql → consent_migration.sql → ride_migration.sql → 이 파일
 -- (integration_seed.sql 은 DB 를 새로 만들면서 이 변경까지 이미 반영되어 있으므로 이 파일이 필요 없다)
+-- ※ 최신 schema.sql(11/23 이후)로 만든 DB 에는 same_gender_only 컬럼이 처음부터 없어서
+--   실행하면 "Can't DROP 'same_gender_only'" 오류가 난다. 이미 반영된 상태라는 뜻이므로 실행하지 않아도 된다.
 --
 -- 바뀌는 점
 --  * ride_request.same_gender_only 컬럼 삭제

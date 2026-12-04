@@ -4,7 +4,7 @@
 
 - 동의하지 않으면 **가입을 막고**, 빠진 항목과 경고 문구를 **GUI 로 넘겨줍니다.** (빨간 글자 표시 등은 GUI 에서 처리)
 - 동의하고 가입하면 **동의 시각을 DB(member 테이블)에 저장**합니다.
-- 기존 회원가입·로그인 API(`taxi.auth.AuthService`)와 DAO 는 **수정하지 않았습니다.** 가입 버튼 코드에서 앞뒤로 감싸서 사용합니다.
+- 기존 회원가입·로그인 API(`Login_API.auth.AuthService`)와 DAO 는 **수정하지 않았습니다.** 가입 버튼 코드에서 앞뒤로 감싸서 사용합니다.
 
 ```
 가입하기 클릭
@@ -146,8 +146,8 @@ import java.sql.SQLException;
 import Texi_signup.ConsentCheckResult;
 import Texi_signup.ConsentErrorHandler;
 import Texi_signup.ConsentService;
-import taxi.auth.AuthException;
-import taxi.auth.AuthService;
+import Login_API.auth.AuthException;
+import Login_API.auth.AuthService;
 ```
 
 > - 회원 번호 대신 이메일로 저장하려면 `ConsentService.afterSignupByEmail(email, privacy, location)` 을 사용합니다.
