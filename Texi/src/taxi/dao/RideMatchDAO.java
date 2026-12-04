@@ -61,7 +61,7 @@ public class RideMatchDAO {
         // ORDER BY request_id : 여러 행을 잠글 때 항상 같은 순서로 잠가야
         // 두 매칭 작업이 서로의 잠금을 기다리는 "교착 상태(deadlock)"가 덜 생긴다.
         // gender : 요청한 회원의 성별을 함께 읽는다. (괄호 안 SELECT 는 읽기만 하므로 member 행은 잠그지 않는다)
-        String lockSql = "SELECT request_id, member_id, status, passenger_count, depart_from, depart_until, "
+        String lockSql = "SELECT request_id, member_id, status, passenger_count, desired_riders, depart_from, depart_until, "
                        + "       (depart_until >= NOW()) AS not_expired, "
                        + "       (SELECT m.gender FROM member m WHERE m.member_id = ride_request.member_id) AS gender "
                        + "FROM ride_request WHERE request_id IN (" + in + ") "
@@ -421,6 +421,7 @@ public class RideMatchDAO {
         Set<Long> memberIds = new HashSet<>();
         Set<String> genders = new HashSet<>();   // 참여자들의 성별 모음. 크기가 1 이어야 동성 매칭
         int totalPassengers = 0;
+        int minDesired = RideRequest.TAXI_SEATS;   // 참여자들이 원하는 동승인원 중 가장 작은 값
         Timestamp latestFrom = null;    // 모든 요청의 "가장 이른 출발" 중 제일 늦은 것
         Timestamp earliestUntil = null; // 모든 요청의 "가장 늦은 출발" 중 제일 이른 것
 
@@ -444,6 +445,7 @@ public class RideMatchDAO {
                     }
                     genders.add(rs.getString("gender"));
                     totalPassengers += rs.getInt("passenger_count");
+                    minDesired = Math.min(minDesired, rs.getInt("desired_riders"));
 
                     Timestamp from = rs.getTimestamp("depart_from");
                     Timestamp until = rs.getTimestamp("depart_until");
@@ -468,6 +470,11 @@ public class RideMatchDAO {
         if (totalPassengers > RideRequest.TAXI_SEATS) {
             throw new IllegalStateException("인원 합계(" + totalPassengers + "명)가 택시 좌석 수("
                     + RideRequest.TAXI_SEATS + "석)를 넘습니다.");
+        }
+        // 동승인원: 누군가 "2인만" 원했다면 총 인원이 2명을 넘으면 안 된다. (가장 작은 희망 인원 기준)
+        if (totalPassengers > minDesired) {
+            throw new IllegalStateException("인원 합계(" + totalPassengers + "명)가 참여자가 원하는 동승인원("
+                    + minDesired + "인)을 넘습니다.");
         }
         // 모든 사람이 같이 출발할 수 있는 시각이 하나라도 있으려면: 가장 늦은 시작 <= 가장 이른 끝
         if (latestFrom.after(earliestUntil)) {

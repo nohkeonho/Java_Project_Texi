@@ -29,11 +29,17 @@ public class AuthService {
             Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
     private static final int EMAIL_MAX = 100;   // schema: email VARCHAR(100)
 
-    // 비밀번호: 영문+숫자만, 두 종류 모두 포함, 8자 이상
-    //   (?=.*[A-Za-z]) 영문 최소 1개 / (?=.*\\d) 숫자 최소 1개 / [A-Za-z\\d]{8,} 영문·숫자로만 8자 이상
-    //   "정확히 8자리"만 허용하려면 {8,} 를 {8} 로 바꾸면 된다.
+    // 비밀번호 길이: 8자 이상 16자 이하
+    //   public 으로 열어 둔 이유: 경계값 테스트(PasswordBoundaryTest)와 화면 안내 문구에서 같은 숫자를 쓰기 위해.
+    //   길이를 바꾸고 싶으면 이 두 숫자만 바꾸면 검사·메시지·테스트가 모두 따라 바뀐다.
+    public static final int PASSWORD_MIN = 8;
+    public static final int PASSWORD_MAX = 16;
+
+    // 비밀번호 문자 규칙: 영문+숫자만, 두 종류 모두 포함
+    //   (?=.*[A-Za-z]) 영문 최소 1개 / (?=.*\\d) 숫자 최소 1개 / [A-Za-z\\d]+ 영문·숫자로만 구성
+    //   길이는 정규식에 넣지 않고 따로 검사한다. → "너무 짧음 / 너무 김 / 문자 규칙 위반"을 다른 메시지로 알려 줄 수 있다.
     private static final Pattern PASSWORD_PATTERN =
-            Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d]{8,}$");
+            Pattern.compile("^(?=.*[A-Za-z])(?=.*\\d)[A-Za-z\\d]+$");
 
     // 닉네임: 한글·영문·숫자 2~10자 (schema 는 30자까지지만 화면에 보이기 좋게 10자로 제한)
     private static final Pattern NICKNAME_PATTERN = Pattern.compile("^[가-힣A-Za-z0-9]{2,10}$");
@@ -195,12 +201,28 @@ public class AuthService {
         }
     }
 
-    private void validatePassword(String password) throws AuthException {
+    /**
+     * 비밀번호 규칙 검사. 통과하면 아무 일도 없고, 어기면 AuthException 을 던진다.
+     *
+     * public static 으로 바꾼 이유
+     *  - DB 를 전혀 쓰지 않는 순수한 규칙 검사라서 객체(memberDAO)가 필요 없다.
+     *  - 그래서 DB 없이도 경계값 테스트를 돌릴 수 있고, 화면에서 입력 중에 미리 검사하는 데도 쓸 수 있다.
+     *
+     * 검사 순서: 빈 값 → 길이(짧음/김) → 문자 규칙
+     *  길이를 먼저 보는 이유: "abc"처럼 짧고 숫자도 없는 경우, 사용자에게 더 고치기 쉬운 "길이" 문제를 먼저 알려 준다.
+     */
+    public static void validatePassword(String password) throws AuthException {
         if (password == null || password.isEmpty()) {
             throw new AuthException("비밀번호를 입력해주세요.");
         }
+        if (password.length() < PASSWORD_MIN) {
+            throw new AuthException("비밀번호는 " + PASSWORD_MIN + "자 이상이어야 합니다. (현재 " + password.length() + "자)");
+        }
+        if (password.length() > PASSWORD_MAX) {
+            throw new AuthException("비밀번호는 " + PASSWORD_MAX + "자 이하여야 합니다. (현재 " + password.length() + "자)");
+        }
         if (!PASSWORD_PATTERN.matcher(password).matches()) {
-            throw new AuthException("비밀번호는 영문과 숫자를 모두 포함한 8자 이상이어야 합니다. (특수문자·공백 불가)");
+            throw new AuthException("비밀번호는 영문과 숫자를 모두 포함해야 합니다. (특수문자·공백 불가)");
         }
     }
 

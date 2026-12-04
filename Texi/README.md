@@ -125,7 +125,7 @@ try {
 | 항목 | 규칙 | 바꾸려면 (`AuthService.java`) |
 |---|---|---|
 | 아이디 | 이메일 형식, 100자 이하, 대소문자 구분 없이 중복 불가(소문자로 저장) | `EMAIL_PATTERN` |
-| 비밀번호 | **영문과 숫자를 모두 포함한 8자 이상**, 특수문자·공백 불가 | `PASSWORD_PATTERN` (정확히 8자만 허용하려면 `{8,}` → `{8}`) |
+| 비밀번호 | **영문과 숫자를 모두 포함한 8~16자**, 특수문자·공백 불가 (경계값 테스트: `Login_API/PasswordBoundaryTest`) | 길이는 `PASSWORD_MIN`·`PASSWORD_MAX`, 문자 규칙은 `PASSWORD_PATTERN` |
 | 닉네임 | 한글·영문·숫자 2~10자, 중복 불가 | `NICKNAME_PATTERN` |
 | 성별 | `"M"` 또는 `"F"` | — |
 
