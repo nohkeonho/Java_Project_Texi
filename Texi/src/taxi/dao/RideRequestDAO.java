@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import taxi.db.DBConnection;
+import taxi.model.RidePartner;
 import taxi.model.RideRequest;
 
 /**
@@ -49,8 +50,9 @@ public class RideRequestDAO {
                       + "  AND depart_from <= ? AND depart_until >= ?";   // 시간대가 겹치는 진행 중 요청
         String insertSql = "INSERT INTO ride_request "
                    + "(member_id, origin_name, origin_lat, origin_lng, dest_name, dest_lat, dest_lng, passenger_count, "
+                   + " desired_riders, ride_pref, "
                    + " depart_from, depart_until, max_detour_m, est_distance_m, est_fare) "
-                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection con = DBConnection.getConnection()) {
             con.setAutoCommit(false);   // 트랜잭션 시작
@@ -95,11 +97,13 @@ public class RideRequestDAO {
                     ps.setDouble(6, r.getDestLat());
                     ps.setDouble(7, r.getDestLng());
                     ps.setInt(8, r.getPassengerCount());
-                    ps.setTimestamp(9, DaoUtil.toTimestamp(r.getDepartFrom()));
-                    ps.setTimestamp(10, DaoUtil.toTimestamp(r.getDepartUntil()));
-                    ps.setInt(11, r.getMaxDetourM());
-                    DaoUtil.setNullableInt(ps, 12, r.getEstDistanceM());
-                    DaoUtil.setNullableInt(ps, 13, r.getEstFare());
+                    ps.setInt(9, r.getDesiredRiders());
+                    ps.setString(10, r.getRidePref().name());   // enum -> 문자열 ("QUIET" 등)
+                    ps.setTimestamp(11, DaoUtil.toTimestamp(r.getDepartFrom()));
+                    ps.setTimestamp(12, DaoUtil.toTimestamp(r.getDepartUntil()));
+                    ps.setInt(13, r.getMaxDetourM());
+                    DaoUtil.setNullableInt(ps, 14, r.getEstDistanceM());
+                    DaoUtil.setNullableInt(ps, 15, r.getEstFare());
                     ps.executeUpdate();
 
                     try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -189,9 +193,12 @@ public class RideRequestDAO {
      *  1) 내 요청과 상대 요청 모두 WAITING 상태
      *  2) 내 요청이 아니고, 같은 사람의 요청도 아님
      *  3) 출발 가능 시간대가 서로 겹치고, 상대 요청이 아직 시간 만료 전
-     *  4) 두 요청 인원을 합쳐도 택시 좌석 수(4석)를 넘지 않음
+     *  4) 두 요청 인원을 합쳐도 "두 사람이 원하는 동승인원 중 작은 쪽"을 넘지 않음
+     *     예) 나는 2인 희망(1명), 상대는 4인 희망(2명) → 합계 3명 > 2 → 후보 아님
+     *     desired_riders 는 최대 4(좌석 수)라서, 좌석 수를 넘는 조합도 자동으로 걸러진다.
      *  5) 상대 회원이 정상(ACTIVE) 상태
      *  6) 두 회원의 성별이 같음 (동성 합승만 허용)
+     *  ※ 탑승 선호 유형(ride_pref)은 거르지 않는다. 화면에 보여 주기만 한다.
      *
      * 경로 겹침 비율, 우회 거리 같은 계산은 DB 가 아니라 자바(매칭 알고리즘)에서 하고,
      * 이 메서드는 후보를 넉넉히 추려 주는 역할만 한다.
@@ -208,7 +215,8 @@ public class RideRequestDAO {
               + " AND o.depart_from  <= me.depart_until "
               + " AND o.depart_until >= me.depart_from "
               + " AND o.depart_until >= NOW() "
-              + " AND me.passenger_count + o.passenger_count <= ? "
+              // LEAST(a, b) : 둘 중 작은 값. 두 사람의 희망 인원을 모두 만족해야 하므로 작은 쪽 기준
+              + " AND me.passenger_count + o.passenger_count <= LEAST(me.desired_riders, o.desired_riders) "
               // 상대 회원: 정상 상태 + 나와 같은 성별 (JOIN 조건에 넣어서 다른 성별은 아예 후보에서 빠진다)
               + "JOIN member om ON om.member_id = o.member_id AND om.status = 'ACTIVE' AND om.gender = mm.gender "
               + "WHERE me.request_id = ? AND me.status = 'WAITING' "
@@ -216,11 +224,45 @@ public class RideRequestDAO {
         List<RideRequest> list = new ArrayList<>();
         try (Connection con = DBConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql)) {
-            ps.setInt(1, RideRequest.TAXI_SEATS);
-            ps.setLong(2, requestId);
+            ps.setLong(1, requestId);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     list.add(mapRow(rs));
+                }
+            }
+        }
+        return list;
+    }
+
+    /**
+     * [탑승 선호 유형 표출] 같은 매칭에서 나를 뺀 동승자들의 닉네임·인원·선호 유형을 돌려준다.
+     * 매칭 결과 화면에서 이렇게 쓰면 된다:
+     *   for (RidePartner p : requestDAO.findPartners(matchId, me.getMemberId())) {
+     *       label.setText(p.toDisplayText());   // "최민준 (1명) · 조용히 가고 싶어요"
+     *   }
+     *
+     * match_member 에서 출발해 ride_request(선호 유형)와 member(닉네임)를 JOIN 한다.
+     * 탑승 순서(pickup_order)대로 정렬해서, 화면에 먼저 타는 사람부터 보인다.
+     */
+    public List<RidePartner> findPartners(long matchId, long myMemberId) throws SQLException {
+        String sql = "SELECT m.member_id, m.nickname, r.passenger_count, r.ride_pref "
+                   + "FROM match_member mm "
+                   + "JOIN ride_request r ON r.request_id = mm.request_id "
+                   + "JOIN member m ON m.member_id = mm.member_id "
+                   + "WHERE mm.match_id = ? AND mm.member_id <> ? "
+                   + "ORDER BY mm.pickup_order";
+        List<RidePartner> list = new ArrayList<>();
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setLong(1, matchId);
+            ps.setLong(2, myMemberId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new RidePartner(
+                            rs.getLong("member_id"),
+                            rs.getString("nickname"),
+                            rs.getInt("passenger_count"),
+                            RideRequest.RidePref.valueOf(rs.getString("ride_pref"))));
                 }
             }
         }
@@ -252,6 +294,20 @@ public class RideRequestDAO {
         }
         if (r.getPassengerCount() < 1 || r.getPassengerCount() > RideRequest.MAX_PASSENGERS) {
             throw new IllegalArgumentException("인원은 1~" + RideRequest.MAX_PASSENGERS + "명만 가능합니다.");
+        }
+        // 동승인원(택시 전체 희망 인원): 2 ~ 4명
+        if (r.getDesiredRiders() < RideRequest.MIN_DESIRED_RIDERS || r.getDesiredRiders() > RideRequest.TAXI_SEATS) {
+            throw new IllegalArgumentException("동승인원은 " + RideRequest.MIN_DESIRED_RIDERS + "~"
+                    + RideRequest.TAXI_SEATS + "인 중에서 골라 주세요.");
+        }
+        // 내 일행만으로 희망 인원이 꽉 차면 합승 상대가 들어올 자리가 없다.
+        //   예) 일행 2명인데 "2인 매칭" → 상대 0명 → 합승이 아님
+        if (r.getPassengerCount() >= r.getDesiredRiders()) {
+            throw new IllegalArgumentException("동승인원(" + r.getDesiredRiders() + "인)은 내 일행 수("
+                    + r.getPassengerCount() + "명)보다 많아야 합승 상대가 탈 수 있습니다.");
+        }
+        if (r.getRidePref() == null) {
+            throw new IllegalArgumentException("탑승 선호 유형을 선택해 주세요.");
         }
 
         LocalDateTime from = r.getDepartFrom();
@@ -305,6 +361,8 @@ public class RideRequestDAO {
         r.setDestLat(rs.getDouble("dest_lat"));
         r.setDestLng(rs.getDouble("dest_lng"));
         r.setPassengerCount(rs.getInt("passenger_count"));
+        r.setDesiredRiders(rs.getInt("desired_riders"));
+        r.setRidePref(RideRequest.RidePref.valueOf(rs.getString("ride_pref")));
         r.setDepartFrom(DaoUtil.getDateTime(rs, "depart_from"));
         r.setDepartUntil(DaoUtil.getDateTime(rs, "depart_until"));
         r.setMaxDetourM(rs.getInt("max_detour_m"));
