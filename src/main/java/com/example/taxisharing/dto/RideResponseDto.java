@@ -17,6 +17,8 @@ public class RideResponseDto {
     private Integer splitFare;
     private Integer distanceMeters;
     private Integer durationSeconds;
+    private List<MemberInfoDto> members;   // 동승자별 memberType, avgRating
+    private Integer errorCode;             // ERROR일 때만: 400(잘못된 요청), 409(중복) 등
 
     public RideResponseDto() {
     }
@@ -30,6 +32,12 @@ public class RideResponseDto {
         RideResponseDto r = new RideResponseDto(status, message);
         r.userId = userId;
         r.requestId = requestId;
+        return r;
+    }
+
+    public static RideResponseDto error(int code, String message, String userId, Long requestId) {
+        RideResponseDto r = of(MatchStatus.ERROR, message, userId, requestId);
+        r.errorCode = code;
         return r;
     }
 
@@ -55,6 +63,10 @@ public class RideResponseDto {
     public void setSplitFare(Integer splitFare) { this.splitFare = splitFare; }
     public Integer getDistanceMeters() { return distanceMeters; }
     public void setDistanceMeters(Integer distanceMeters) { this.distanceMeters = distanceMeters; }
+    public List<MemberInfoDto> getMembers() { return members; }
+    public void setMembers(List<MemberInfoDto> members) { this.members = members; }
+    public Integer getErrorCode() { return errorCode; }
+    public void setErrorCode(Integer errorCode) { this.errorCode = errorCode; }
     public Integer getDurationSeconds() { return durationSeconds; }
     public void setDurationSeconds(Integer durationSeconds) { this.durationSeconds = durationSeconds; }
 }

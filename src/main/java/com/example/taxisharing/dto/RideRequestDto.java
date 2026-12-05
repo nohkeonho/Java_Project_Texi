@@ -14,6 +14,10 @@ public class RideRequestDto {
     private LocalDateTime departureTime;
     private int passengerCount;
     private LocalDateTime createdAt; // 서버가 설정
+    private String partnerType;      // ANY(기본) | SAME_TYPE
+    private Integer maxPassengers;   // 이 합승의 최대 총 탑승 인원 (1~4, 기본 4)
+
+    public static final int DEFAULT_MAX_PASSENGERS = 4;
 
     /** 입력 검증. 문제가 없으면 null, 있으면 오류 메시지 반환 */
     public String validationError() {
@@ -21,7 +25,27 @@ public class RideRequestDto {
         if (!validCoord(startLat, startLng)) return "출발 좌표가 올바르지 않습니다.";
         if (!validCoord(endLat, endLng)) return "도착 좌표가 올바르지 않습니다.";
         if (passengerCount < 1 || passengerCount > 4) return "탑승 인원은 1~4명이어야 합니다.";
+        if (maxPassengers != null && (maxPassengers < 1 || maxPassengers > 4)) {
+            return "maxPassengers는 1~4 사이여야 합니다.";
+        }
+        if (passengerCount > resolveMaxPassengers()) return "탑승 인원이 maxPassengers보다 클 수 없습니다.";
+        try {
+            PartnerType.parse(partnerType);
+        } catch (IllegalArgumentException e) {
+            return "partnerType은 ANY 또는 SAME_TYPE이어야 합니다.";
+        }
         return null;
+    }
+
+    /** 미지정이면 ANY */
+    public PartnerType resolvePartnerType() {
+        PartnerType t = PartnerType.parse(partnerType);
+        return t != null ? t : PartnerType.ANY;
+    }
+
+    /** 미지정이면 4 */
+    public int resolveMaxPassengers() {
+        return maxPassengers != null ? maxPassengers : DEFAULT_MAX_PASSENGERS;
     }
 
     private static boolean validCoord(double lat, double lng) {
@@ -61,6 +85,10 @@ public class RideRequestDto {
     public void setDepartureTime(LocalDateTime departureTime) { this.departureTime = departureTime; }
     public int getPassengerCount() { return passengerCount; }
     public void setPassengerCount(int passengerCount) { this.passengerCount = passengerCount; }
+    public String getPartnerType() { return partnerType; }
+    public void setPartnerType(String partnerType) { this.partnerType = partnerType; }
+    public Integer getMaxPassengers() { return maxPassengers; }
+    public void setMaxPassengers(Integer maxPassengers) { this.maxPassengers = maxPassengers; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

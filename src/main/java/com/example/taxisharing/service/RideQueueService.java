@@ -2,6 +2,8 @@ package com.example.taxisharing.service;
 
 import com.example.taxisharing.algorithm.CarpoolAlgorithm;
 import com.example.taxisharing.dto.MatchStatus;
+import com.example.taxisharing.dto.MemberInfoDto;
+import com.example.taxisharing.dto.PartnerType;
 import com.example.taxisharing.dto.RideRequestDto;
 import com.example.taxisharing.dto.RideResponseDto;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -30,6 +32,12 @@ public class RideQueueService {
     private static final long MAX_WAIT_MINUTES = 10;
     /** 출발 시간 허용 오차(분). 알고리즘 담당의 TIME_WINDOW_MINUTES와 값을 맞출 것 */
     private static final long TIME_WINDOW_MINUTES = 15;
+    /** 기본 반경(m). 알고리즘 담당의 ORIGIN/DEST_RADIUS_METERS와 값을 맞출 것 */
+    private static final double BASE_ORIGIN_RADIUS = 500.0;
+    private static final double BASE_DEST_RADIUS = 1000.0;
+    /** 대기 N분마다 반경을 기본값의 (1 + 단계)배로 확대, 최대 단계 */
+    private static final long WIDEN_STEP_MINUTES = 3;
+    private static final int MAX_WIDEN_LEVEL = 2;
 
     private final AtomicLong requestIdGen = new AtomicLong(1L);
     private final AtomicLong groupIdGen = new AtomicLong(1L);
@@ -40,9 +48,11 @@ public class RideQueueService {
     private final Map<String, Long> groupByUser = new HashMap<>();     // userId -> groupId
 
     private final SimpMessagingTemplate messaging;
+    private final MemberProfileProvider profileProvider;
 
-    public RideQueueService(SimpMessagingTemplate messaging) {
+    public RideQueueService(SimpMessagingTemplate messaging, MemberProfileProvider profileProvider) {
         this.messaging = messaging;
+        this.profileProvider = profileProvider;
     }
 
     // ---------- 요청 등록 / 매칭 ----------
@@ -52,18 +62,19 @@ public class RideQueueService {
 
         String error = request.validationError();
         if (error != null) {
-            push(request.getUserId(), RideResponseDto.of(MatchStatus.ERROR, error, request.getUserId(), null));
+            // STOMP에는 HTTP 상태코드가 없어 errorCode 400으로 대신 알림
+            push(request.getUserId(), RideResponseDto.error(400, error, request.getUserId(), null));
             return;
         }
 
         String userId = request.getUserId();
         if (waitingByUser.containsKey(userId)) {
-            push(userId, RideResponseDto.of(MatchStatus.ERROR, "이미 대기 중인 요청이 있습니다.", userId,
+            push(userId, RideResponseDto.error(409, "이미 대기 중인 요청이 있습니다.", userId,
                     waitingByUser.get(userId)));
             return;
         }
         if (groupByUser.containsKey(userId)) {
-            push(userId, RideResponseDto.of(MatchStatus.ERROR, "이미 매칭되어 진행 중인 합승이 있습니다.", userId, null));
+            push(userId, RideResponseDto.error(409, "이미 매칭되어 진행 중인 합승이 있습니다.", userId, null));
             return;
         }
 
@@ -87,13 +98,15 @@ public class RideQueueService {
         List<Long> matchedIds = findMatchedIds(request);
 
         // 확정 직전 재검증: 아직 대기열에 있는 요청만 남김
-        List<RideRequestDto> confirmed = new ArrayList<>();
+        List<RideRequestDto> candidates = new ArrayList<>();
         for (Long id : matchedIds) {
             RideRequestDto r = waiting.get(id);
             if (r != null) {
-                confirmed.add(r);
+                candidates.add(r);
             }
         }
+        // 서버 A 조건 적용: 그룹 내 모든 쌍 거리·시간 검사, partnerType, maxPassengers
+        List<RideRequestDto> confirmed = refineGroup(request, candidates, LocalDateTime.now());
 
         if (confirmed.size() >= 2) {
             confirmGroup(confirmed);
@@ -118,6 +131,95 @@ public class RideQueueService {
                 request.getEndLat(), request.getEndLng(),
                 request.getDepartureTime(), request.getPassengerCount(),
                 waitingList, waitingTimes);
+    }
+
+    // ---------- 조건 필터 / 반경 확대 ----------
+
+    /** 대기 시간에 따른 반경 확대 단계 (0 = 기본 반경) */
+    private int widenLevel(RideRequestDto r, LocalDateTime now) {
+        long waited = Duration.between(r.getCreatedAt(), now).toMinutes();
+        return (int) Math.min(MAX_WIDEN_LEVEL, Math.max(0, waited / WIDEN_STEP_MINUTES));
+    }
+
+    /** 두 요청이 시간·출발지·도착지 범위 안인지. 둘 중 더 오래 기다린 쪽의 확대 반경을 적용 */
+    private boolean withinRange(RideRequestDto a, RideRequestDto b, LocalDateTime now) {
+        long timeDiff = Math.abs(Duration.between(a.getDepartureTime(), b.getDepartureTime()).toMinutes());
+        if (timeDiff > TIME_WINDOW_MINUTES) return false;
+
+        int level = Math.max(widenLevel(a, now), widenLevel(b, now));
+        double originLimit = BASE_ORIGIN_RADIUS * (1 + level);
+        double destLimit = BASE_DEST_RADIUS * (1 + level);
+
+        double originDist = CarpoolAlgorithm.getDistanceMeters(
+                a.getStartLat(), a.getStartLng(), b.getStartLat(), b.getStartLng());
+        double destDist = CarpoolAlgorithm.getDistanceMeters(
+                a.getEndLat(), a.getEndLng(), b.getEndLat(), b.getEndLng());
+        return originDist <= originLimit && destDist <= destLimit;
+    }
+
+    /** partnerType 조건: SAME_TYPE를 선택한 쪽은 같은 memberType과만 탑승 */
+    private boolean partnerOk(RideRequestDto a, RideRequestDto b) {
+        PartnerType pa = a.resolvePartnerType();
+        PartnerType pb = b.resolvePartnerType();
+        if (pa == PartnerType.ANY && pb == PartnerType.ANY) return true;
+        MemberProfile profA = profileProvider.get(a.getUserId());
+        MemberProfile profB = profileProvider.get(b.getUserId());
+        boolean sameType = profA.memberType() == profB.memberType();
+        if (pa == PartnerType.SAME_TYPE && !sameType) return false;
+        if (pb == PartnerType.SAME_TYPE && !sameType) return false;
+        return true;
+    }
+
+    /**
+     * 후보 중에서 본인과 함께 탈 수 있는 그룹을 확정 가능한 형태로 추림.
+     * 그룹원 모두와의 쌍 검사(범위·partnerType) + 총 인원이 그룹원 maxPassengers 최솟값 이하.
+     */
+    private List<RideRequestDto> refineGroup(RideRequestDto me, List<RideRequestDto> candidates, LocalDateTime now) {
+        List<RideRequestDto> group = new ArrayList<>();
+        group.add(me);
+        int total = me.getPassengerCount();
+        int cap = me.resolveMaxPassengers();
+
+        for (RideRequestDto c : candidates) {
+            if (c.getRequestId() == me.getRequestId()) continue;
+
+            int newTotal = total + c.getPassengerCount();
+            int newCap = Math.min(cap, c.resolveMaxPassengers());
+            if (newTotal > newCap) continue;
+
+            boolean ok = true;
+            for (RideRequestDto m : group) {
+                if (!withinRange(m, c, now) || !partnerOk(m, c)) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) continue;
+
+            group.add(c);
+            total = newTotal;
+            cap = newCap;
+        }
+        return group;
+    }
+
+    /**
+     * 30초마다: 오래 기다린 요청(반경 확대 단계 1 이상)을 넓힌 반경으로 재매칭.
+     * TODO(3주차): [필요 모듈] 반경 확대 매칭을 알고리즘 모듈이 지원하면(반경을 인자로 받는 형태)
+     *  refineGroup 대신 해당 모듈 호출로 교체. 지금은 서버 A에서 거리 검사를 직접 수행함.
+     */
+    @Scheduled(fixedDelay = 30_000)
+    public synchronized void rematchWaiting() {
+        LocalDateTime now = LocalDateTime.now();
+        for (RideRequestDto r : new ArrayList<>(waiting.values())) {
+            if (!waiting.containsKey(r.getRequestId())) continue; // 앞선 재매칭에서 이미 확정됨
+            if (widenLevel(r, now) == 0) continue;
+
+            List<RideRequestDto> group = refineGroup(r, new ArrayList<>(waiting.values()), now);
+            if (group.size() >= 2) {
+                confirmGroup(group);
+            }
+        }
     }
 
     private void confirmGroup(List<RideRequestDto> members) {
@@ -214,12 +316,18 @@ public class RideQueueService {
 
     private void pushGroup(RideGroup group, String message) {
         List<String> memberIds = new ArrayList<>();
-        for (RideRequestDto m : group.getMembers()) memberIds.add(m.getUserId());
+        List<MemberInfoDto> memberInfos = new ArrayList<>();
+        for (RideRequestDto m : group.getMembers()) {
+            memberIds.add(m.getUserId());
+            MemberProfile prof = profileProvider.get(m.getUserId());
+            memberInfos.add(new MemberInfoDto(m.getUserId(), prof.memberType(), prof.avgRating()));
+        }
 
         for (RideRequestDto m : group.getMembers()) {
             RideResponseDto res = RideResponseDto.of(group.getStatus(), message, m.getUserId(), m.getRequestId());
             res.setGroupId(group.getGroupId());
             res.setMemberUserIds(memberIds);
+            res.setMembers(memberInfos);
             res.setTotalFare(group.getTotalFare());
             res.setSplitFare(group.getSplitFare());
             res.setDistanceMeters(group.getDistanceMeters());
