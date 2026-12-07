@@ -152,7 +152,7 @@ source C:/Users/사용자이름/git/Java_Project_Texi/Texi/integration_seed.sql
 
 ### 시연 흐름 (선문대학교 → 천안터미널)
 
-1. `minami@sunmoon.test` / `test1234` 로그인
+1. `user03@sunmoon.test` / `test1234` 로그인
 2. 홈의 "자주 찾는 경로" 또는 "택시 호출하러 가기" → 출발지 `선문대학교`, 도착지 `천안터미널`, 인원 1인 → **택시 호출**
 3. 매칭 제안 (여성 4명) → **수락하고 탑승하기** → 탑승중
 4. **하차 완료 · 결제하기** → 결제 화면(내 몫 · 혼자 탔을 때보다 아낀 금액)
@@ -174,15 +174,15 @@ source C:/Users/사용자이름/git/Java_Project_Texi/Texi/integration_seed.sql
 
 | 이름 | 아이디 | 성별 | 확인할 수 있는 것 |
 |---|---|---|---|
-| 이토 미나미 | minami@sunmoon.test | F | **시연 계정.** 호출 → 여성 4명 매칭 (이예빈 > 윤서연 > 김가영 순 점수) |
-| 노건호 | geonho@sunmoon.test | M | 남성끼리만 매칭, 2인 호출 |
-| 이예빈 | yebin@sunmoon.test | F | 평점 높음 (4.8) |
-| 김가영 | gayoung@sunmoon.test | F | 평점 낮음 (1.6) |
-| 윤서연 | seoyeon@sunmoon.test | F | 신규 회원 |
-| 최민준 / 한지훈 | minjun / jihun@sunmoon.test | M | 평점 높음 / 낮음 |
-| 진경은 | kyungeun@sunmoon.test | F | 신고 2명 누적 → 로그인 시 경고, 1명 더 신고받으면 정지 |
-| 정원이 | wonyi@sunmoon.test | M | 이용 정지 → 로그인 차단 |
-| 강도현 | dohyun@sunmoon.test | M | 탈퇴 → 로그인 차단 |
+| 회원03 | user03@sunmoon.test | F | **시연 계정.** 호출 → 여성 4명 매칭 (회원06 > 회원09 > 회원05 순 점수) |
+| 회원01 | user01@sunmoon.test | M | 남성끼리만 매칭, 2인 호출 |
+| 회원06 | user06@sunmoon.test | F | 평점 높음 (4.8) |
+| 회원05 | user05@sunmoon.test | F | 평점 낮음 (1.6) |
+| 회원09 | user09@sunmoon.test | F | 신규 회원 |
+| 회원07 / 회원08 | user07 / user08@sunmoon.test | M | 평점 높음 / 낮음 |
+| 회원04 | user04@sunmoon.test | F | 신고 2명 누적 → 로그인 시 경고, 1명 더 신고받으면 정지 |
+| 회원02 | user02@sunmoon.test | M | 이용 정지 → 로그인 차단 |
+| 회원10 | user10@sunmoon.test | M | 탈퇴 → 로그인 차단 |
 
 자세한 시나리오는 `integration_seed.sql` 맨 위 주석에 있습니다.
 

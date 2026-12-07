@@ -369,7 +369,7 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
         }
         int partnerCount = match.getPartners().size();
 
-        // 동승자 목록: "1. 이예빈 ★4.8 (5)" 처럼 탑승 순서·평점과 함께
+        // 동승자 목록: "1. 회원06 ★4.8 (5)" 처럼 탑승 순서·평점과 함께
         // 한 줄 = 요청 1건이라, 2~3명 일행이면 "· 일행 2명" 을 붙여야 실제 인원이 보인다
         StringBuilder names = new StringBuilder("<html>");
         for (MatchView.Rider r : match.getRiders()) {

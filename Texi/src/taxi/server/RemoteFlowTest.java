@@ -95,12 +95,12 @@ public class RemoteFlowTest {
         check("서버 연결 확인 (checkBackend == null)", a.checkBackend() == null);
         check("서버 꺼진 주소면 안내 문구",
                 new RemoteAppService("http://localhost:1").checkBackend().contains("서버에 연결하지 못했습니다"));
-        expectFail("틀린 비밀번호", () -> a.login("minami@sunmoon.test", "wrong1234"), "올바르지 않습니다");
+        expectFail("틀린 비밀번호", () -> a.login("user03@sunmoon.test", "wrong1234"), "올바르지 않습니다");
         expectFail("SQL 인젝션 로그인", () -> a.login("' OR '1'='1", "' OR '1'='1"), "올바르지 않습니다");
-        expectFail("정지 회원 로그인", () -> a.login("wonyi@sunmoon.test", "test1234"), "정지");
+        expectFail("정지 회원 로그인", () -> a.login("user02@sunmoon.test", "test1234"), "정지");
 
         RemoteAppService warned = new RemoteAppService(url);
-        warned.login("kyungeun@sunmoon.test", "test1234");
+        warned.login("user04@sunmoon.test", "test1234");
         String notice = warned.getLoginNotice();
         check("신고 누적 경고 문구 → " + notice, notice != null && notice.contains("신고"));
         warned.logout();

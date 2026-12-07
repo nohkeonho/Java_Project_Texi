@@ -16,7 +16,7 @@ import taxi.model.RideMatch;
  *
  * [왜 필요한가]
  *   앱(Swing)과 서버는 서로 다른 프로그램이라 자바 객체를 그대로 넘길 수 없다.
- *   그래서 HTTP 로 보낼 때는 {"nickname":"노건호", ...} 같은 JSON 글자로 바꾸고,
+ *   그래서 HTTP 로 보낼 때는 {"nickname":"회원01", ...} 같은 JSON 글자로 바꾸고,
  *   받는 쪽에서 다시 Member, MatchView 같은 객체로 만든다.
  *
  * [라이브러리를 쓰지 않은 이유]

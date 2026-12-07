@@ -60,11 +60,11 @@ public class AppServiceTest {
         System.out.println("결과: 통과 " + passCount + "개 / 실패 " + failCount + "개");
     }
 
-    /** 이토 미나미(여성)가 선문대학교 → 천안터미널 호출 → 끝까지 */
+    /** 회원03(여성)가 선문대학교 → 천안터미널 호출 → 끝까지 */
     private static void femaleFlow() throws Exception {
-        System.out.println("===== 1. 이토 미나미 : 호출부터 평점·신고까지 =====");
+        System.out.println("===== 1. 회원03 : 호출부터 평점·신고까지 =====");
         AppService app = new AppService();
-        app.login("minami@sunmoon.test", "test1234");
+        app.login("user03@sunmoon.test", "test1234");
         check("로그인", app.getSession().isLoggedIn());
         check("경고 문구 없음 (신고받은 적 없음)", app.getLoginNotice() == null);
 
@@ -76,9 +76,9 @@ public class AppServiceTest {
         for (CandidateView c : candidates) {
             System.out.println("    " + c);
         }
-        check("후보는 여성 3명 (이예빈·윤서연·김가영)", candidates.size() == 3 && allGender(candidates, "F"));
-        check("평점 높은 이예빈이 1등", "이예빈".equals(candidates.get(0).getNickname()));
-        check("평점 낮은 김가영이 꼴등", "김가영".equals(candidates.get(2).getNickname()));
+        check("후보는 여성 3명 (회원06·회원09·회원05)", candidates.size() == 3 && allGender(candidates, "F"));
+        check("평점 높은 회원06이 1등", "회원06".equals(candidates.get(0).getNickname()));
+        check("평점 낮은 회원05이 꼴등", "회원05".equals(candidates.get(2).getNickname()));
 
         MatchView match = app.findMatch();
         System.out.println("  " + match);
@@ -127,19 +127,19 @@ public class AppServiceTest {
         check("끝나면 진행 중 정보 비움", app.getSession().getMatchId() == null);
     }
 
-    /** 노건호(남성) 호출 → 남성 후보끼리만, 평점 순서 */
+    /** 회원01(남성) 호출 → 남성 후보끼리만, 평점 순서 */
     private static void maleFlow() throws Exception {
-        System.out.println("\n===== 2. 노건호 : 남성끼리만 매칭 =====");
+        System.out.println("\n===== 2. 회원01 : 남성끼리만 매칭 =====");
         AppService app = new AppService();
-        app.login("geonho@sunmoon.test", "test1234");
+        app.login("user01@sunmoon.test", "test1234");
         app.requestRide("선문대학교 정문 앞", "천안종합버스터미널 앞", 1);
 
         List<CandidateView> candidates = app.previewCandidates();
         for (CandidateView c : candidates) {
             System.out.println("    " + c);
         }
-        check("후보는 남성 2명 (최민준·한지훈)", candidates.size() == 2 && allGender(candidates, "M"));
-        check("평점 높은 최민준이 1등", "최민준".equals(candidates.get(0).getNickname()));
+        check("후보는 남성 2명 (회원07·회원08)", candidates.size() == 2 && allGender(candidates, "M"));
+        check("평점 높은 회원07이 1등", "회원07".equals(candidates.get(0).getNickname()));
 
         MatchView match = app.findMatch();
         System.out.println("  " + match);
@@ -150,12 +150,12 @@ public class AppServiceTest {
     private static void blockedAccounts() throws Exception {
         System.out.println("\n===== 3. 막혀야 하는 경우 =====");
         AppService app = new AppService();
-        expectFail("정지 회원(정원이) 로그인", () -> app.login("wonyi@sunmoon.test", "test1234"), "정지");
-        expectFail("탈퇴 회원(강도현) 로그인", () -> app.login("dohyun@sunmoon.test", "test1234"), "탈퇴");
+        expectFail("정지 회원(회원02) 로그인", () -> app.login("user02@sunmoon.test", "test1234"), "정지");
+        expectFail("탈퇴 회원(회원10) 로그인", () -> app.login("user10@sunmoon.test", "test1234"), "탈퇴");
 
-        app.login("kyungeun@sunmoon.test", "test1234");
+        app.login("user04@sunmoon.test", "test1234");
         String notice = app.getLoginNotice();
-        check("경고 대상(진경은) 로그인 시 안내: " + notice, notice != null);
+        check("경고 대상(회원04) 로그인 시 안내: " + notice, notice != null);
         expectFail("없는 장소로 호출", () -> app.requestRide("부산역", "천안터미널", 1), "찾을 수 없습니다");
         expectFail("로그인 없이 호출", () -> new AppService().requestRide("선문대학교", "천안터미널", 1), "로그인");
     }
@@ -195,7 +195,7 @@ public class AppServiceTest {
                 "조용히 가는 걸 좋아해요".equals(me.getRideStyle()));
         check("프로필 조회 결과에 비밀번호 해시 없음", me.getPasswordHash() == null);
 
-        expectFail("다른 사람 닉네임(이예빈)으로 변경", () -> app.updateProfile("이예빈", "아무거나"), "이미 사용 중");
+        expectFail("다른 사람 닉네임(회원06)으로 변경", () -> app.updateProfile("회원06", "아무거나"), "이미 사용 중");
         expectFail("닉네임 1글자", () -> app.updateProfile("가", ""), "2~10자");
         check("내 닉네임 그대로 + 스타일만 변경",
                 "음악 들으며 가요".equals(app.updateProfile("프로필" + stamp, "음악 들으며 가요").getRideStyle()));
@@ -316,7 +316,7 @@ public class AppServiceTest {
 
     /**
      * 시드 직후 상태인지 확인한다. 문제가 없으면 null, 있으면 이유를 돌려준다.
-     *  - 시드의 대기 호출 20~24번(이예빈·김가영·윤서연·최민준·한지훈)이 아직 WAITING 이고 시간이 남아 있어야 한다.
+     *  - 시드의 대기 호출 20~24번(회원06·회원05·회원09·회원07·회원08)이 아직 WAITING 이고 시간이 남아 있어야 한다.
      *  - 시드에 없는 대기 호출(다른 테스트가 만든 것)이 없어야 한다. 있으면 후보로 끼어들어 결과가 달라진다.
      */
     private static String checkSeedState() throws Exception {
