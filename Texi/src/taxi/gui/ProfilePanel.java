@@ -116,7 +116,7 @@ public class ProfilePanel extends JPanel implements ScreenListener {
         currentPwField = new UIComponents.RoundedPasswordField("현재 비밀번호");
         addFormField("현재 비밀번호", currentPwField);
         add(Box.createVerticalStrut(8));
-        newPwField = new UIComponents.RoundedPasswordField("영문+숫자 8자 이상");
+        newPwField = new UIComponents.RoundedPasswordField("영문+숫자 8~16자");
         addFormField("새 비밀번호", newPwField);
         add(Box.createVerticalStrut(8));
         newPwConfirmField = new UIComponents.RoundedPasswordField("새 비밀번호 한 번 더");

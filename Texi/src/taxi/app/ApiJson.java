@@ -7,7 +7,9 @@ import java.util.List;
 import java.util.Map;
 
 import taxi.map.SimpleJson;
+import taxi.model.FavoritePlace;
 import taxi.model.Member;
+import taxi.model.RideRequest;
 import taxi.model.RatingSummary;
 import taxi.model.RideMatch;
 
@@ -112,6 +114,7 @@ public final class ApiJson {
                 .put("email", m.getEmail())
                 .put("nickname", m.getNickname())
                 .put("gender", m.getGender())
+                .put("memberType", m.getMemberType() == null ? null : m.getMemberType().name())
                 .put("rideStyle", m.getRideStyle())
                 .put("locationAgreedAt", m.getLocationAgreedAt())
                 .put("virtual", m.isVirtual())
@@ -161,6 +164,7 @@ public final class ApiJson {
                 .put("originLat", r.getOriginLat())
                 .put("originLng", r.getOriginLng())
                 .put("passengerCount", r.getPassengerCount())
+                .put("ridePref", r.getRidePref().name())
                 .toString();
     }
 
@@ -213,6 +217,8 @@ public final class ApiJson {
         m.setEmail(str(o, "email"));
         m.setNickname(str(o, "nickname"));
         m.setGender(str(o, "gender"));
+        String type = str(o, "memberType");
+        m.setMemberType(type == null ? Member.Type.USER : Member.Type.valueOf(type));   // 예전 서버면 칸이 없음 → 일반
         m.setRideStyle(str(o, "rideStyle"));
         m.setLocationAgreedAt(time(o, "locationAgreedAt"));
         m.setVirtual(bool(o, "virtual"));
@@ -264,7 +270,69 @@ public final class ApiJson {
             list.add(new MatchView.Rider(lng(r, "memberId"), str(r, "nickname"), str(r, "originName"),
                     integer(r, "pickupOrder"), integer(r, "fareShare"), bool(r, "me"), bool(r, "accepted"),
                     dbl(r, "avgRating"), integer(r, "ratingCount"), dbl(r, "originLat"), dbl(r, "originLng"),
-                    integer(r, "passengerCount")));
+                    integer(r, "passengerCount"), ridePrefFrom(str(r, "ridePref"))));
+        }
+        return list;
+    }
+
+    /** 글자 → 탑승 선호 enum. 없거나 모르는 값이면 null (Rider 가 "상관없어요" 로 바꿔 준다) */
+    public static RideRequest.RidePref ridePrefFrom(String s) {
+        if (s == null) {
+            return null;
+        }
+        try {
+            return RideRequest.RidePref.valueOf(s);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** 즐겨찾기 목록 → JSON 배열 */
+    public static String toJson(List<FavoritePlace> list) {
+        StringBuilder sb = new StringBuilder("[");
+        for (FavoritePlace f : list) {
+            if (sb.length() > 1) {
+                sb.append(',');
+            }
+            sb.append(toJson(f));
+        }
+        return sb.append(']').toString();
+    }
+
+    public static String toJson(FavoritePlace f) {
+        if (f == null) {
+            return "null";
+        }
+        return new Obj()
+                .put("favoriteId", f.getFavoriteId())
+                .put("alias", f.getAlias())
+                .put("placeName", f.getPlaceName())
+                .put("lat", f.getLat())
+                .put("lng", f.getLng())
+                .toString();
+    }
+
+    public static FavoritePlace favoriteFrom(Object json) {
+        Map<String, Object> o = SimpleJson.obj(json);
+        if (o == null) {
+            return null;
+        }
+        FavoritePlace f = new FavoritePlace();
+        f.setFavoriteId(lng(o, "favoriteId"));
+        f.setAlias(str(o, "alias"));
+        f.setPlaceName(str(o, "placeName"));
+        f.setLat(dbl(o, "lat"));
+        f.setLng(dbl(o, "lng"));
+        return f;
+    }
+
+    public static List<FavoritePlace> favoritesFrom(Object json) {
+        List<FavoritePlace> list = new ArrayList<>();
+        List<Object> arr = SimpleJson.arr(json);
+        if (arr != null) {
+            for (Object item : arr) {
+                list.add(favoriteFrom(item));
+            }
         }
         return list;
     }
