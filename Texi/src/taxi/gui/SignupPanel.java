@@ -89,7 +89,7 @@ public class SignupPanel extends JPanel {
         add(Box.createVerticalStrut(10));
 
         // 비밀번호
-        pwField = new UIComponents.RoundedPasswordField("영문+숫자 8자 이상");
+        pwField = new UIComponents.RoundedPasswordField("영문+숫자 8~16자");
         addFormField("비밀번호", pwField);
         add(Box.createVerticalStrut(10));
 

@@ -6,7 +6,8 @@
 --    테스트 중에 데이터가 바뀌었으면(신고 → 정지 등) 이 파일을 다시 실행하면 처음 상태로 돌아간다.
 --
 -- 포함 내용 : schema.sql + consent_migration.sql + ride_migration.sql + gender_migration.sql 의 테이블 구조
---            + 동승 스타일(ride_style) 컬럼 + 시연용 고정 데이터
+--            + 동승 스타일(ride_style) 컬럼 + week4_migration.sql(회원 유형·동승인원·탑승 선호·즐겨찾기)
+--            + 시연용 고정 데이터
 --            (schema.sql 을 바꾸면 이 파일의 CREATE TABLE 부분도 같이 바꿔 줄 것)
 --
 -- 동성 합승만 허용 : 모든 매칭은 같은 성별끼리만 들어 있다. (요청에 동성/혼성 선택 칸 없음)
@@ -79,6 +80,7 @@ CREATE TABLE member (
     password_hash       VARCHAR(255)    NOT NULL,                -- PasswordHasher 형식 해시
     nickname            VARCHAR(30)     NOT NULL,
     gender              ENUM('M','F')   NOT NULL,                -- 동성 합승 매칭에 사용
+    member_type         ENUM('USER','ADMIN') NOT NULL DEFAULT 'USER', -- 회원 유형 (week4_migration)
     privacy_agreed_at   DATETIME        NULL,                    -- 개인정보 동의 시각 (consent_migration)
     location_agreed_at  DATETIME        NULL,                    -- 위치정보 동의 시각
     ride_style          VARCHAR(100)    NULL,                    -- 나의 동승 스타일 (회원가입 화면의 입력칸)
@@ -102,6 +104,8 @@ CREATE TABLE ride_request (
     dest_lat         DECIMAL(9,6)  NOT NULL,
     dest_lng         DECIMAL(9,6)  NOT NULL,
     passenger_count  TINYINT       NOT NULL DEFAULT 1,           -- ride_migration
+    desired_riders   TINYINT       NOT NULL DEFAULT 4,           -- 동승인원 (week4_migration)
+    ride_pref        ENUM('ANY','QUIET','TALK') NOT NULL DEFAULT 'ANY', -- 탑승 선호 유형 (week4_migration)
     depart_from      DATETIME      NOT NULL,
     depart_until     DATETIME      NOT NULL,
     max_detour_m     INT           NOT NULL DEFAULT 2000,
@@ -116,7 +120,9 @@ CREATE TABLE ride_request (
     CONSTRAINT fk_req_member FOREIGN KEY (member_id) REFERENCES member (member_id),
     CONSTRAINT chk_req_time CHECK (depart_until >= depart_from),
     CONSTRAINT chk_req_detour CHECK (max_detour_m >= 0),
-    CONSTRAINT chk_req_passenger CHECK (passenger_count BETWEEN 1 AND 3)
+    CONSTRAINT chk_req_passenger CHECK (passenger_count BETWEEN 1 AND 3),
+    CONSTRAINT chk_req_desired CHECK (desired_riders BETWEEN 2 AND 4),
+    CONSTRAINT chk_req_desired_gt_pax CHECK (passenger_count < desired_riders)
 ) ENGINE=InnoDB;
 
 CREATE TABLE ride_match (
@@ -190,6 +196,22 @@ CREATE TABLE report (
     CONSTRAINT fk_report_reporter FOREIGN KEY (reporter_id) REFERENCES member (member_id),
     CONSTRAINT fk_report_reported FOREIGN KEY (reported_id) REFERENCES member (member_id),
     CONSTRAINT chk_report_self    CHECK (reporter_id <> reported_id)
+) ENGINE=InnoDB;
+
+
+CREATE TABLE favorite_place (                                   -- week4_migration (회원당 최대 5개는 DAO 가 검사)
+    favorite_id  BIGINT        NOT NULL AUTO_INCREMENT,
+    member_id    BIGINT        NOT NULL,
+    alias        VARCHAR(20)   NOT NULL,
+    place_name   VARCHAR(100)  NOT NULL,
+    lat          DECIMAL(9,6)  NOT NULL,
+    lng          DECIMAL(9,6)  NOT NULL,
+    created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (favorite_id),
+    UNIQUE KEY uk_fav_member_alias (member_id, alias),
+    CONSTRAINT fk_fav_member FOREIGN KEY (member_id) REFERENCES member (member_id) ON DELETE CASCADE,
+    CONSTRAINT chk_fav_lat CHECK (lat BETWEEN -90 AND 90),
+    CONSTRAINT chk_fav_lng CHECK (lng BETWEEN -180 AND 180)
 ) ENGINE=InnoDB;
 
 

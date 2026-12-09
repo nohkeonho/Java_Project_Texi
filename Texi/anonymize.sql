@@ -21,6 +21,8 @@
 --  │ 동의 시각                 │ 동의했는지(1/0)만                                  │
 --  └──────────────────────────┴────────────────────────────────────────────────┘
 --  남기는 것: 성별(동성 매칭 분석용), 가상 회원 여부, 상태, 평점 평균·개수, 인원, 거리, 요금, 점수, 응답
+--           + (4주차) 회원 유형, 동승인원, 탑승 선호 유형, 즐겨찾기 "개수"
+--  즐겨찾기 장소(별칭·장소·좌표)는 집·학교 위치가 그대로 드러나므로 사본에 옮기지 않고 회원별 개수만 남긴다.
 --
 -- [실행] MySQL Command Line Client:  source C:/경로/Texi/anonymize.sql
 --        (원본 DB 에 접근할 수 있는 계정으로 실행. 맨 아래 "확인" 결과가 모두 0 이어야 한다)
@@ -75,6 +77,7 @@ CREATE TEMPORARY TABLE known_place2 AS SELECT * FROM known_place;   -- 출발지
 CREATE TABLE member_anon (
     member_no        INT          NOT NULL PRIMARY KEY,   -- 새 번호
     gender           CHAR(1)      NOT NULL,
+    member_type      VARCHAR(5)   NOT NULL,                -- USER / ADMIN (4주차)
     is_virtual       TINYINT(1)   NOT NULL,
     status           VARCHAR(10)  NOT NULL,
     avg_rating       DECIMAL(3,2) NOT NULL,
@@ -82,12 +85,14 @@ CREATE TABLE member_anon (
     privacy_agreed   TINYINT(1)   NOT NULL,                -- 동의 여부만 (시각은 지움)
     location_agreed  TINYINT(1)   NOT NULL,
     has_ride_style   TINYINT(1)   NOT NULL,                -- 내용은 지우고 "적었는지" 만
+    favorite_count   TINYINT      NOT NULL,                -- 즐겨찾기 개수만 (장소·별칭은 지움, 4주차)
     joined_min       INT          NOT NULL                 -- 테스트 시작 기준 가입 시점(분). 음수 = 시작 전 가입
 );
 INSERT INTO member_anon
-SELECT mm.new_id, m.gender, m.is_virtual, m.status, m.avg_rating, m.rating_count,
+SELECT mm.new_id, m.gender, m.member_type, m.is_virtual, m.status, m.avg_rating, m.rating_count,
        m.privacy_agreed_at IS NOT NULL, m.location_agreed_at IS NOT NULL,
        m.ride_style IS NOT NULL AND m.ride_style <> '',
+       (SELECT COUNT(*) FROM taxi_share.favorite_place f WHERE f.member_id = m.member_id),
        TIMESTAMPDIFF(MINUTE, @t0, m.created_at)
   FROM taxi_share.member m
   JOIN map_member mm ON mm.old_id = m.member_id;
@@ -105,6 +110,8 @@ CREATE TABLE ride_request_anon (
     dest_lat         DECIMAL(6,3) NOT NULL,
     dest_lng         DECIMAL(6,3) NOT NULL,
     passenger_count  TINYINT      NOT NULL,
+    desired_riders   TINYINT      NOT NULL,    -- 동승인원 (4주차)
+    ride_pref        VARCHAR(5)   NOT NULL,    -- 탑승 선호 유형 (4주차, 정해진 3개 값이라 개인정보 아님)
     depart_from_min  INT          NOT NULL,    -- 테스트 시작 기준 (분)
     window_min       INT          NOT NULL,    -- 출발 가능 시간 폭 (분)
     est_distance_m   INT          NULL,
@@ -116,7 +123,7 @@ INSERT INTO ride_request_anon
 SELECT mr.new_id, mm.new_id,
        IF(ko.name IS NULL, '기타 장소', r.origin_name), ROUND(r.origin_lat, 3), ROUND(r.origin_lng, 3),
        IF(kd.name IS NULL, '기타 장소', r.dest_name),   ROUND(r.dest_lat, 3),   ROUND(r.dest_lng, 3),
-       r.passenger_count,
+       r.passenger_count, r.desired_riders, r.ride_pref,
        TIMESTAMPDIFF(MINUTE, @t0, r.depart_from),
        TIMESTAMPDIFF(MINUTE, r.depart_from, r.depart_until),
        r.est_distance_m, r.est_fare, r.status,
@@ -211,7 +218,7 @@ SELECT COUNT(*) AS `남은 개인정보 칸 (0 이어야 함)`
   FROM information_schema.COLUMNS
  WHERE TABLE_SCHEMA = 'taxi_share_anon'
    AND COLUMN_NAME IN ('email', 'password_hash', 'nickname', 'ride_style', 'comment', 'detail',
-                       'member_id', 'request_id', 'match_id');
+                       'member_id', 'request_id', 'match_id', 'alias', 'place_name');
 
 -- (2) 글자 칸에 이메일 모양(@)이 남아 있는지
 SELECT (SELECT COUNT(*) FROM ride_request_anon WHERE origin_name LIKE '%@%' OR dest_name LIKE '%@%')
