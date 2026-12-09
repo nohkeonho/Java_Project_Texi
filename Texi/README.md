@@ -205,7 +205,8 @@ source C:/Users/사용자이름/git/Java_Project_Texi/Texi/integration_seed.sql
 
 | 테스트 | 위치 | 확인하는 것 | DB |
 |---|---|---|---|
-| `Week4FeatureTest` | taxi | 4주차 피드백: 회원 유형, 동승인원·탑승 선호(DB·알고리즘), 즐겨찾기 5개 제한 (30개) | 필요 |
+| `Week4FeatureTest` | taxi | 4주차 피드백: 회원 유형, 동승인원·탑승 선호(DB·알고리즘), 즐겨찾기 5개 제한 (29개) | 필요 |
+| `Week4RemoteTest` | taxi.server | 4주차 피드백을 **서버 모드(HTTP)** 로: 비밀번호 길이, 회원 유형, 즐겨찾기, 동승인원·탑승 선호 표출 (15개) | 필요 |
 | `PasswordBoundaryTest` | Login_API | 비밀번호 7·8·16·17자 경계값 + 문자 규칙 (14개) | 불필요 |
 | `AppServiceTest` | taxi.app | 호출→매칭→탑승→결제→평점·신고, 회원가입, 프로필, 만료·재호출·거절, 일행 인원 (63개) | 필요 |
 | `RemoteFlowTest` | taxi.server | **서버 모드** 전체 흐름(두 명) + 보안(토큰 없음·가짜 토큰·로그아웃한 토큰·남의 번호·큰 요청 거절·로그인 5회 실패 잠금) (54개). 인자 없이 실행하면 서버를 스스로 켜고, 인자로 `http://localhost:8081` 을 주면 켜 둔 서버 A 로 시험 | 필요 |
