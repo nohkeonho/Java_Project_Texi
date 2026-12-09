@@ -44,9 +44,15 @@ public class RideRequestDAO {
         validate(r);
 
         String memberSql = "SELECT status, location_agreed_at FROM member WHERE member_id = ? FOR UPDATE";
-        String dupSql = "SELECT COUNT(*) FROM ride_request "
-                      + "WHERE member_id = ? AND status IN ('WAITING', 'MATCHED') "
-                      + "  AND depart_from <= ? AND depart_until >= ?";   // 시간대가 겹치는 진행 중 요청
+        // 시간대가 겹치는 "진행 중" 요청이 있는지 확인.
+        // MATCHED 요청이라도 그 매칭이 이미 끝났으면(COMPLETED) 진행 중이 아니다.
+        // (이 조건이 없으면 하차 직후 30분 동안 다시 호출할 수 없었다 - 9단계 통합 테스트에서 발견)
+        String dupSql = "SELECT COUNT(*) FROM ride_request r "
+                      + "WHERE r.member_id = ? AND r.status IN ('WAITING', 'MATCHED') "
+                      + "  AND r.depart_from <= ? AND r.depart_until >= ? "
+                      + "  AND NOT EXISTS (SELECT 1 FROM match_member mm "
+                      + "                  JOIN ride_match m ON m.match_id = mm.match_id "
+                      + "                  WHERE mm.request_id = r.request_id AND m.status = 'COMPLETED')";
         String insertSql = "INSERT INTO ride_request "
                    + "(member_id, origin_name, origin_lat, origin_lng, dest_name, dest_lat, dest_lng, passenger_count, "
                    + " depart_from, depart_until, max_detour_m, est_distance_m, est_fare) "

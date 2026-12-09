@@ -39,3 +39,12 @@ out/
 ### Texi (Eclipse 프로젝트) ###
 # DB 비밀번호가 들어 있으므로 절대 커밋하지 않는다
 Texi/db.properties
+# 카카오 REST API 키가 들어 있으므로 절대 커밋하지 않는다 (예시 파일 map.properties.example 만 올린다)
+Texi/map.properties
+# PC 마다 다른 서버 주소·포트 (예시 파일 *.example 만 올린다)
+Texi/client.properties
+Texi/server.properties
+Texi/map_test.png
+Texi/map_route_test.png
+# 성능 비교 실행 결과 (PerformanceComparison 을 돌릴 때마다 새로 생김)
+Texi/performance_result.csv

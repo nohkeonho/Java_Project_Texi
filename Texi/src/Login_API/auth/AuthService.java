@@ -38,6 +38,9 @@ public class AuthService {
     // 닉네임: 한글·영문·숫자 2~10자 (schema 는 30자까지지만 화면에 보이기 좋게 10자로 제한)
     private static final Pattern NICKNAME_PATTERN = Pattern.compile("^[가-힣A-Za-z0-9]{2,10}$");
 
+    // 동승 스타일: schema 의 ride_style VARCHAR(100)
+    public static final int RIDE_STYLE_MAX = 100;
+
     private final MemberDAO memberDAO;
 
     /** 실제 프로그램에서 쓰는 생성자 */
@@ -171,6 +174,76 @@ public class AuthService {
         // 로그인 이후에는 해시값이 필요 없으므로 지워서 화면 쪽에 넘기지 않는다.
         member.setPasswordHash(null);
         return member;
+    }
+
+    // =================================================================
+    // 4. 프로필 수정 · 비밀번호 변경 (프로필 화면)
+    // =================================================================
+
+    /**
+     * 닉네임과 동승 스타일 수정. 아이디(이메일)·성별은 바꿀 수 없다.
+     *
+     * @param rideStyle 비우면 "스타일 없음"(null)으로 저장
+     * @return 실제로 저장된 닉네임 (앞뒤 공백 제거된 값)
+     */
+    public String updateProfile(long memberId, String nickname, String rideStyle) throws AuthException {
+        String trimmedNickname = trim(nickname);
+        validateNickname(trimmedNickname);
+        String style = normalizeRideStyle(rideStyle);
+        try {
+            // 내 닉네임을 그대로 두는 건 괜찮고, "다른 사람" 이 쓰는 닉네임만 막는다
+            if (memberDAO.existsByNicknameExcept(trimmedNickname, memberId)) {
+                throw new AuthException("이미 사용 중인 닉네임입니다.");
+            }
+            if (!memberDAO.updateProfile(memberId, trimmedNickname, style)) {
+                throw new AuthException("회원 정보를 찾을 수 없습니다.");
+            }
+            return trimmedNickname;
+        } catch (SQLIntegrityConstraintViolationException e) {
+            // 검사와 저장 사이에 다른 사람이 같은 닉네임으로 바꾼 경우 (UNIQUE 제약이 막아 줌)
+            throw new AuthException("이미 사용 중인 닉네임입니다.", e);
+        } catch (SQLException e) {
+            throw dbError(e);
+        }
+    }
+
+    /**
+     * 비밀번호 변경. 현재 비밀번호가 맞아야 바꿀 수 있다.
+     * (로그인한 채로 자리를 비운 사이에 다른 사람이 비밀번호를 바꾸는 것을 막기 위해)
+     */
+    public void changePassword(long memberId, String currentPassword, String newPassword,
+                               String newPasswordConfirm) throws AuthException {
+        if (currentPassword == null || currentPassword.isEmpty()) {
+            throw new AuthException("현재 비밀번호를 입력해주세요.");
+        }
+        validatePassword(newPassword);
+        if (!newPassword.equals(newPasswordConfirm)) {
+            throw new AuthException("새 비밀번호 확인이 일치하지 않습니다.");
+        }
+        if (newPassword.equals(currentPassword)) {
+            throw new AuthException("새 비밀번호가 현재 비밀번호와 같습니다.");
+        }
+        try {
+            Member member = memberDAO.findById(memberId);
+            if (member == null) {
+                throw new AuthException("회원 정보를 찾을 수 없습니다.");
+            }
+            if (!PasswordHasher.matches(currentPassword, member.getPasswordHash())) {
+                throw new AuthException("현재 비밀번호가 올바르지 않습니다.");
+            }
+            memberDAO.updatePasswordHash(memberId, PasswordHasher.encode(newPassword));
+        } catch (SQLException e) {
+            throw dbError(e);
+        }
+    }
+
+    /** 동승 스타일 정리: 앞뒤 공백 제거, 비었으면 null, 100자 넘으면 오류. */
+    public static String normalizeRideStyle(String rideStyle) throws AuthException {
+        String style = (rideStyle == null) ? "" : rideStyle.trim();
+        if (style.length() > RIDE_STYLE_MAX) {
+            throw new AuthException("동승 스타일은 " + RIDE_STYLE_MAX + "자 이하로 입력해주세요. (지금 " + style.length() + "자)");
+        }
+        return style.isEmpty() ? null : style;
     }
 
     // =================================================================
