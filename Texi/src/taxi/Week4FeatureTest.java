@@ -21,6 +21,7 @@ import taxi.model.RideRequest;
  *  2번  member_type     : 가입 기본값 USER, 관리자 지정, 조회 시 enum 으로 읽히는지
  *  3·11 동승인원·유형   : 입력 검사, 후보 검색에서 희망 인원 반영, 매칭 저장 검사, 동승자 유형 저장
  *  학생/일반           : 신분 저장, 후보 검색에서 "서로" 조건 거르기, 매칭 저장 검사, 알고리즘 그룹 검사
+ *  반경 단계 확대       : 대기 시간 → 단계(0~2), 단계별 반경 1.5/2.2/2.9km, 단계당 5점 감점 (DB 불필요)
  *  4번  favorite_place  : 5개까지 저장, 6번째 거부, 별칭 중복 거부, 남의 것 삭제 불가, 삭제 후 다시 추가 가능
  *
  * 실행할 때마다 새 가상 회원(is_virtual = 1)을 만들어 쓰므로 여러 번 돌려도 된다.
@@ -47,6 +48,7 @@ public class Week4FeatureTest {
         testMemberType(stamp);
         testRideColumns(stamp);
         testIdentityCondition(stamp);
+        testRadiusExpansion();
         testFavoritePlace(stamp);
 
         System.out.println();
@@ -209,6 +211,57 @@ public class Week4FeatureTest {
         check("알고리즘: isPartnerTypeCompatible 직접 확인",
                 !matcher.isPartnerTypeCompatible(List.of(queue.get(1)), queue.get(2))
                         && matcher.isPartnerTypeCompatible(List.of(queue.get(0)), queue.get(2)));
+    }
+
+    // =================================================================
+    // 반경 단계 확대 (알고리즘 V2) : 오래 기다리면 더 먼 동승자까지, 대신 단계마다 5점 감점
+    // =================================================================
+    private static void testRadiusExpansion() {
+        System.out.println("=== 반경 단계 확대 ===");
+
+        // (1) 대기 시간 → 단계 : 3분마다 1단계, 최대 2단계
+        check("방금 호출 → 0단계", taxi.app.AppService.expansionStep(waitedRequest(0)) == 0);
+        check("4분 대기 → 1단계", taxi.app.AppService.expansionStep(waitedRequest(4)) == 1);
+        check("7분 대기 → 2단계", taxi.app.AppService.expansionStep(waitedRequest(7)) == 2);
+        check("20분 대기 → 최대 2단계에서 멈춤", taxi.app.AppService.expansionStep(waitedRequest(20)) == 2);
+
+        // (2) 단계별 반경
+        check("반경: 0단계 1.5km / 1단계 2.2km / 2단계 2.9km / 범위 밖(5)은 2단계로",
+                Math.abs(ScoreBasedMatcher.pickupRadiusKm(0) - 1.5) < 1e-9
+                        && Math.abs(ScoreBasedMatcher.pickupRadiusKm(1) - 2.2) < 1e-9
+                        && Math.abs(ScoreBasedMatcher.pickupRadiusKm(2) - 2.9) < 1e-9
+                        && Math.abs(ScoreBasedMatcher.pickupRadiusKm(5) - 2.9) < 1e-9);
+
+        // (3) 실제 매칭 : 출발지가 약 2km(도로 기준) 떨어진 두 사람
+        //     0단계(1.5km)에서는 못 묶고, 1단계(2.2km)부터 묶인다. 2단계 점수는 1단계보다 정확히 5점 낮다.
+        ScoreBasedMatcher matcher = new ScoreBasedMatcher();
+        ScoreBasedMatcher.LatLng dest = new ScoreBasedMatcher.LatLng(36.8197, 127.1563);
+        long now = System.currentTimeMillis();
+        List<ScoreBasedMatcher.UserRequest> queue = List.of(
+                new ScoreBasedMatcher.UserRequest("me", "선문대", new ScoreBasedMatcher.LatLng(36.7990, 127.0750),
+                        "터미널", dest, 1.3, 1, now - 60_000, 4.0, false),
+                new ScoreBasedMatcher.UserRequest("far", "중간 지점", new ScoreBasedMatcher.LatLng(36.80324, 127.09167),
+                        "터미널", dest, 1.3, 1, now - 30_000, 4.0, false));
+        List<ScoreBasedMatcher.MatchResult> step0 = matcher.match(queue, now, 0);
+        List<ScoreBasedMatcher.MatchResult> step1 = matcher.match(queue, now, 1);
+        List<ScoreBasedMatcher.MatchResult> step2 = matcher.match(queue, now, 2);
+        check("0단계(1.5km): 먼 동승자와 매칭 안 됨", step0.isEmpty());
+        check("1단계(2.2km): 매칭됨", step1.size() == 1);
+        if (step1.size() == 1 && step2.size() == 1) {
+            System.out.println("    점수: 1단계 " + step1.get(0).totalScore + " / 2단계 " + step2.get(0).totalScore);
+            check("2단계 점수 = 1단계 점수 - 5점", Math.abs(step1.get(0).totalScore - step2.get(0).totalScore - 5.0) < 0.11);
+        } else {
+            check("2단계 점수 = 1단계 점수 - 5점 (2단계 매칭 없음)", false);
+        }
+        // (4) 기존 match(queue) 는 0단계 그대로 → 시뮬레이터·성능 비교표 결과가 바뀌지 않는다
+        check("기존 match() 는 0단계와 같음", matcher.match(queue, now).isEmpty());
+    }
+
+    /** minutesAgo 분 전에 만든 요청 (반경 단계 계산용, DB 에 저장하지 않음) */
+    private static RideRequest waitedRequest(int minutesAgo) {
+        RideRequest r = new RideRequest();
+        r.setCreatedAt(LocalDateTime.now().minusMinutes(minutesAgo).minusSeconds(5));
+        return r;
     }
 
     /** ScoreBasedMatcher 가 maxGroupSize(동승인원)를 넘는 그룹을 만들지 않는지 (DB 불필요) */

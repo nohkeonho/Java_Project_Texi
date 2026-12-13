@@ -209,7 +209,7 @@ source C:/Users/사용자이름/git/Java_Project_Texi/Texi/integration_seed.sql
 
 | 테스트 | 위치 | 확인하는 것 | DB |
 |---|---|---|---|
-| `Week4FeatureTest` | taxi | 4주차 피드백: 회원 유형, 동승인원·동승자 유형, 학생/일반 매칭 조건(후보 검색·매칭 저장·알고리즘), 즐겨찾기 5개 제한 (41개) | 필요 |
+| `Week4FeatureTest` | taxi | 4주차 피드백: 회원 유형, 동승인원·동승자 유형, 학생/일반 매칭 조건(후보 검색·매칭 저장·알고리즘), 반경 단계 확대, 즐겨찾기 5개 제한 (50개) | 필요 |
 | `Week4RemoteTest` | taxi.server | 4주차 피드백을 **서버 모드(HTTP)** 로: 비밀번호 길이, 회원 유형·신분, 즐겨찾기, 동승인원, "학생만" 조건과 신분 표출 (17개) | 필요 |
 | `PasswordBoundaryTest` | Login_API | 비밀번호 7·8·16·17자 경계값 + 문자 규칙 (14개) | 불필요 |
 | `AppServiceTest` | taxi.app | 호출→매칭→탑승→결제→평점·신고, 회원가입, 프로필, 만료·재호출·거절, 일행 인원 (63개) | 필요 |

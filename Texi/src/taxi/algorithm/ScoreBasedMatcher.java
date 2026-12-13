@@ -195,7 +195,14 @@ public class ScoreBasedMatcher {
 
     // --- 2. 상수 및 가중치 설정 ---
     private static final int MAX_TAXI_CAPACITY = 4;
-    private static final double MAX_PICKUP_RADIUS_KM = 1.5;
+    private static final double MAX_PICKUP_RADIUS_KM = 1.5;          // 0단계(기본) 픽업 반경
+
+    // [알고리즘 V2] 반경 단계 확대 : 오래 기다린 사람은 조금 먼 곳의 동승자까지 찾아 준다.
+    //   반경 = 1.5km + 단계 × 0.7km  (0단계 1.5km → 1단계 2.2km → 2단계 2.9km)
+    //   대신 멀리서 찾은 그룹일수록 덜 좋은 조합이므로 단계마다 매칭 점수를 5점씩 깎는다.
+    private static final double RADIUS_STEP_INCREMENT_KM = 0.7;
+    private static final double RADIUS_STEP_PENALTY_SCORE = 5.0;
+    public static final int MAX_EXPANSION_STEP = 2;
     private static final double SAME_DESTINATION_TOLERANCE_KM = 0.05; // 동일 목적지 좌표 허용 오차 (50m 이내)
     private static final double ROAD_DETOUR_FACTOR = 1.25;
 
@@ -259,8 +266,32 @@ public class ScoreBasedMatcher {
     }
 
     // --- 3. 점수 기반 동일 목적지 매칭 메인 로직 ---
+
+    /** 반경을 넓히지 않는 기본 매칭 (0단계). 시뮬레이터·성능 비교표는 이 메서드를 그대로 쓴다. */
     public List<MatchResult> match(List<UserRequest> queue, long currentTimeMillis) {
+        return match(queue, currentTimeMillis, 0);
+    }
+
+    /** 이 단계에서 쓰는 픽업 반경(km). 단계는 0~MAX_EXPANSION_STEP 으로 맞춘다. */
+    public static double pickupRadiusKm(int expansionStep) {
+        return MAX_PICKUP_RADIUS_KM + clampStep(expansionStep) * RADIUS_STEP_INCREMENT_KM;
+    }
+
+    private static int clampStep(int expansionStep) {
+        return Math.max(0, Math.min(MAX_EXPANSION_STEP, expansionStep));
+    }
+
+    /**
+     * 반경 단계(expansionStep)를 받는 매칭. (알고리즘 담당 ScoreBasedMatcherV2 의 반경 확대 반영)
+     *
+     * @param expansionStep 0 = 기본 반경 1.5km, 1 = 2.2km, 2 = 2.9km. 범위를 벗어나면 0~2 로 맞춘다.
+     *                      단계가 올라갈수록 결과 점수(totalScore)에서 단계 × 5점을 뺀다.
+     */
+    public List<MatchResult> match(List<UserRequest> queue, long currentTimeMillis, int expansionStep) {
         List<MatchResult> results = new ArrayList<>();
+        int step = clampStep(expansionStep);
+        double pickupRadiusKm = pickupRadiusKm(step);
+        double stepPenalty = step * RADIUS_STEP_PENALTY_SCORE;
 
         // 신고 누적 제한자 제외 후 대기 시간이 긴 순서대로 정렬
         List<UserRequest> unmatched = queue.stream()
@@ -295,7 +326,7 @@ public class ScoreBasedMatcher {
                         continue;
                     }
                     // 3) 출발지 픽업 반경 검사
-                    if (calculateDistanceKm(anchor.origin, candidate.origin) > MAX_PICKUP_RADIUS_KM) {
+                    if (calculateDistanceKm(anchor.origin, candidate.origin) > pickupRadiusKm) {
                         continue;
                     }
 
@@ -331,7 +362,9 @@ public class ScoreBasedMatcher {
                 double roundedTotalDist = Math.round(finalRoute.totalDistanceKm * 100.0) / 100.0;
                 int totalFare = estimateTaxiFare(finalRoute.totalDistanceKm);
                 Map<String, Integer> fareSplit = calculateProportionalFare(group, totalFare);
-                double finalScore = Math.round(calculateGroupScore(group, finalRoute, currentTimeMillis) * 10.0) / 10.0;
+                // 반경을 넓혀서 찾은 그룹은 단계만큼 감점 (0점 아래로는 내려가지 않게)
+                double rawScore = Math.max(0.0, calculateGroupScore(group, finalRoute, currentTimeMillis) - stepPenalty);
+                double finalScore = Math.round(rawScore * 10.0) / 10.0;
 
                 Map<String, Double> detourRatios = new LinkedHashMap<>();
                 for (UserRequest u : group) {

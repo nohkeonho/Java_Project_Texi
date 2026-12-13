@@ -72,6 +72,13 @@ public class AppService {
     /** 출발 가능 시간 범위: 지금부터 몇 분 뒤까지 출발할 수 있는지 */
     public static final int DEPART_WINDOW_MINUTES = 30;
 
+    /**
+     * 반경 확대 간격(분): 내 호출이 이 시간만큼 기다릴 때마다 픽업 반경을 한 단계 넓힌다. (최대 2단계)
+     * 서버 A 담당 코드의 WIDEN_STEP_MINUTES(3분)와 같은 값을 쓴다.
+     *   0~3분 : 1.5km,  3~6분 : 2.2km,  6분 이상 : 2.9km   (ScoreBasedMatcher.pickupRadiusKm)
+     */
+    public static final int EXPANSION_STEP_MINUTES = 3;
+
     /** 우회 허용 비율: 혼자 갈 때보다 최대 몇 배까지 돌아가도 되는지 (알고리즘 기본값과 같음) */
     private static final double MAX_DETOUR_RATIO = 1.3;
 
@@ -437,7 +444,8 @@ public class AppService {
                 pair.add(toUserRequest(me, ratings, anchorTime(c)));   // 나를 기준(anchor)으로
                 pair.add(toUserRequest(c, ratings, null));
                 Double score = null;
-                for (MatchResult res : matcher.match(pair)) {
+                // 매칭 찾기(findMatch)와 같은 반경 단계로 계산해야 미리보기 점수와 실제 매칭이 어긋나지 않는다
+                for (MatchResult res : matcher.match(pair, System.currentTimeMillis(), expansionStep(me))) {
                     if (res.users.size() == 2) {
                         score = res.totalScore;
                     }
@@ -503,7 +511,8 @@ public class AppService {
 
             // 내가 들어 있는 그룹 찾기
             MatchResult mine = null;
-            for (MatchResult res : matcher.match(queue)) {
+            // 오래 기다린 만큼 반경을 넓혀서 찾는다 (넓힌 단계만큼 매칭 점수는 감점)
+            for (MatchResult res : matcher.match(queue, System.currentTimeMillis(), expansionStep(me))) {
                 for (UserRequest u : res.users) {
                     if (u.userId.equals(userId(me))) {
                         mine = res;
@@ -883,6 +892,18 @@ public class AppService {
             earliest = Math.min(earliest, toMillis(c.getCreatedAt()));
         }
         return earliest - 1000;
+    }
+
+    /**
+     * 내 호출의 반경 확대 단계 (0~2). 호출한 뒤 EXPANSION_STEP_MINUTES 분마다 1씩 올라간다.
+     * 기다리는 화면이 몇 초마다 findMatch() 를 다시 부르므로, 오래 기다릴수록 저절로 넓은 반경으로 찾게 된다.
+     */
+    public static int expansionStep(RideRequest me) {
+        if (me == null || me.getCreatedAt() == null) {
+            return 0;
+        }
+        long waitedMinutes = java.time.Duration.between(me.getCreatedAt(), LocalDateTime.now()).toMinutes();
+        return (int) Math.max(0, Math.min(ScoreBasedMatcher.MAX_EXPANSION_STEP, waitedMinutes / EXPANSION_STEP_MINUTES));
     }
 
     private static long toMillis(LocalDateTime t) {
