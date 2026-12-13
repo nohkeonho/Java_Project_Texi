@@ -287,6 +287,13 @@ INSERT INTO ride_request (request_id, member_id, origin_name, origin_lat, origin
     -- 대기중 : 회원04 (신고로 정지되면 자동 취소되는지 확인용. 4시간 뒤 출발이라 A 테스트 후보에는 안 나온다)
     (25, 4,  '선문대 기숙사 앞',   36.800500, 127.077000, '천안아산역 앞',        36.794600, 127.104600, 1, NOW() + INTERVAL 4 HOUR, NOW() + INTERVAL 6 HOUR, 2000, 3400, 5800, 'WAITING', NOW());
 
+-- [4주차] 탑승 선호 유형 시연용 : 위 INSERT 에는 ride_pref 칸이 없어서 모든 요청이 기본값 ANY("상관없어요")다.
+--         시연(회원03 호출 → 여성 매칭)에서 세 가지 선호가 모두 보이도록 대기 요청 두 건만 값을 바꾼다.
+--         INSERT 의 칸 목록을 고치지 않고 UPDATE 로 따로 쓰는 이유: 25줄을 모두 고치지 않아도 되고, 바뀐 부분이 한눈에 보인다.
+UPDATE ride_request SET ride_pref = 'QUIET' WHERE request_id = 20;  -- 회원06 (F) : 조용히 가고 싶어요
+UPDATE ride_request SET ride_pref = 'TALK'  WHERE request_id = 21;  -- 회원05 (F) : 대화해도 좋아요
+-- 회원09(22번)는 ANY 그대로 → "상관없어요" 로 표시된다
+
 
 -- =====================================================================
 -- 4. 매칭 6건 + 참여자 (분담 금액의 합 = 총 요금)

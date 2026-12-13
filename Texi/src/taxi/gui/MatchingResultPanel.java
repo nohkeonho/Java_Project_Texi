@@ -378,8 +378,10 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
             if (r.getPassengerCount() > 1) {
                 names.append(" · 일행 ").append(r.getPassengerCount()).append("명");
             }
-            // [4주차 피드백] 동승자의 탑승 선호 유형 표출 ("상관없어요" 는 정보가 없으니 생략해서 줄을 짧게)
-            if (!r.isMe() && r.getRidePref() != taxi.model.RideRequest.RidePref.ANY) {
+            // [4주차 피드백] 동승자의 탑승 선호 유형 표출
+            //   "상관없어요"(ANY)도 표시한다. 생략하면 "선호가 없는 것"인지 "화면이 못 받아 온 것"인지
+            //   구분이 안 되므로, 모든 동승자에게 선호 문구가 한 줄씩 보이게 한다. (나 자신은 표시하지 않음)
+            if (!r.isMe()) {
                 names.append("<br>&nbsp;&nbsp;&nbsp;<font color='#2E6BE6'>“").append(r.getRidePrefText()).append("”</font>");
             }
             if (!r.isMe() && !r.isAccepted()) {
