@@ -18,7 +18,7 @@ import taxi.model.RideRequest;
  *  1번 비밀번호 8~16자   : 서버로 가입할 때 7자·17자 거부
  *  2번 회원 유형        : 로그인 응답에 memberType(USER)이 실려 오는지
  *  3·11 동승인원·유형   : 2인 희망자는 2명으로만 매칭, "학생만" 조건이 서버를 거쳐도 지켜지는지,
- *                        매칭 결과에 동승자의 신분(학생/일반)이 실려 오는지
+ *                        매칭 결과에 동승자의 신분(학생/일반)과 탑승 선호(조용히/대화)가 실려 오는지
  *  4번 즐겨찾기        : 5개까지 저장, 6번째 거부, 별칭 중복·없는 장소 거부, 남의 것 삭제 불가
  *
  * [실행 방법] integration_seed.sql 을 넣은 뒤 Run As → Java Application (서버는 이 프로그램이 직접 켠다)
@@ -135,11 +135,11 @@ public class Week4RemoteTest {
         // B(학생), C(일반)는 4인까지 괜찮다고 먼저 호출. A(학생)는 "2인만, 학생만"
         //   → C 는 일반이라 A 의 조건에 안 맞고, 2인이라 한 명만 → A 의 상대는 B 여야 한다
         Map<Long, Member.Identity> identityOf = new HashMap<>();
-        b.requestRide("선문대 기숙사", "탕정역", 1, 4, RideRequest.PartnerType.ANY);
+        b.requestRide("선문대 기숙사", "탕정역", 1, 4, RideRequest.PartnerType.ANY, RideRequest.RidePref.TALK);
         identityOf.put(b.getSession().getMemberId(), Member.Identity.STUDENT);
         c.requestRide("선문대 기숙사", "탕정역", 1, 4, RideRequest.PartnerType.ANY);
         identityOf.put(c.getSession().getMemberId(), Member.Identity.GENERAL);
-        a.requestRide("선문대 기숙사", "탕정역", 1, 2, RideRequest.PartnerType.STUDENT);
+        a.requestRide("선문대 기숙사", "탕정역", 1, 2, RideRequest.PartnerType.STUDENT, RideRequest.RidePref.QUIET);
         identityOf.put(idA, Member.Identity.STUDENT);
 
         MatchView m = a.findMatch();
@@ -156,6 +156,13 @@ public class Week4RemoteTest {
             identityShown &= r.getIdentity() == identityOf.get(r.getMemberId());
         }
         check("매칭 결과에 각자의 신분(학생/일반)이 실려 옴", identityShown);
+        boolean prefShown = true;
+        for (MatchView.Rider r : m.getRiders()) {
+            System.out.println("    " + r.getNickname() + " · " + r.getRidePrefText());
+            RideRequest.RidePref expected = (r.getMemberId() == idA) ? RideRequest.RidePref.QUIET : RideRequest.RidePref.TALK;
+            prefShown &= r.getRidePref() == expected;
+        }
+        check("매칭 결과에 각자 고른 탑승 선호가 실려 옴 (A 조용히, B 대화)", prefShown);
 
         // 상대(B) 화면에서도 A 의 신분 "학생" 이 보이는지
         RemoteAppService partner = b;
@@ -165,6 +172,11 @@ public class Week4RemoteTest {
             partnerSeesStudent |= r.getMemberId() == idA && r.getIdentity() == Member.Identity.STUDENT;
         }
         check("상대 화면에 A 의 신분 '학생' 표출", partnerSeesStudent);
+        boolean partnerSeesQuiet = false;
+        for (MatchView.Rider r : pm.getRiders()) {
+            partnerSeesQuiet |= r.getMemberId() == idA && r.getRidePref() == RideRequest.RidePref.QUIET;
+        }
+        check("상대 화면에 A 의 탑승 선호 '조용히 가고 싶어요' 표출", partnerSeesQuiet);
 
         // 정리 : 매칭 거절 + 남은 사람 호출 취소 (다음 실행에 섞이지 않게)
         a.rejectMatch();

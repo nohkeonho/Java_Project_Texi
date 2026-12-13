@@ -55,9 +55,9 @@ public class RideRequestDAO {
                       + "                  WHERE mm.request_id = r.request_id AND m.status = 'COMPLETED')";
         String insertSql = "INSERT INTO ride_request "
                    + "(member_id, origin_name, origin_lat, origin_lng, dest_name, dest_lat, dest_lng, passenger_count, "
-                   + " desired_riders, partner_type, "
+                   + " desired_riders, partner_type, ride_pref, "
                    + " depart_from, depart_until, max_detour_m, est_distance_m, est_fare) "
-                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                   + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
         try (Connection con = DBConnection.getConnection()) {
             con.setAutoCommit(false);   // 트랜잭션 시작
@@ -104,11 +104,12 @@ public class RideRequestDAO {
                     ps.setInt(8, r.getPassengerCount());
                     ps.setInt(9, r.getDesiredRiders());
                     ps.setString(10, r.getPartnerType().name());   // enum -> 문자열 ("STUDENT" 등)
-                    ps.setTimestamp(11, DaoUtil.toTimestamp(r.getDepartFrom()));
-                    ps.setTimestamp(12, DaoUtil.toTimestamp(r.getDepartUntil()));
-                    ps.setInt(13, r.getMaxDetourM());
-                    DaoUtil.setNullableInt(ps, 14, r.getEstDistanceM());
-                    DaoUtil.setNullableInt(ps, 15, r.getEstFare());
+                    ps.setString(11, r.getRidePref().name());      // enum -> 문자열 ("QUIET" 등)
+                    ps.setTimestamp(12, DaoUtil.toTimestamp(r.getDepartFrom()));
+                    ps.setTimestamp(13, DaoUtil.toTimestamp(r.getDepartUntil()));
+                    ps.setInt(14, r.getMaxDetourM());
+                    DaoUtil.setNullableInt(ps, 15, r.getEstDistanceM());
+                    DaoUtil.setNullableInt(ps, 16, r.getEstFare());
                     ps.executeUpdate();
 
                     try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -207,6 +208,7 @@ public class RideRequestDAO {
      *     - 내가 고른 조건에 상대 신분이 맞아야 하고 : me.partner_type = 'ANY' 이거나 = 상대 identity
      *     - 상대가 고른 조건에 내 신분도 맞아야 한다 : o.partner_type  = 'ANY' 이거나 = 내 identity
      *     예) 나(학생, 학생만) + 상대(일반, 상관없음) → 1번째 조건에서 탈락
+     *  ※ 탑승 선호 유형(ride_pref: 조용히/대화)은 거르지 않는다. 매칭 결과 화면에 보여 주기만 한다.
      *
      * 경로 겹침 비율, 우회 거리 같은 계산은 DB 가 아니라 자바(매칭 알고리즘)에서 하고,
      * 이 메서드는 후보를 넉넉히 추려 주는 역할만 한다.
@@ -285,6 +287,9 @@ public class RideRequestDAO {
         if (r.getPartnerType() == null) {
             throw new IllegalArgumentException("동승자 유형(상관없음/학생/일반)을 선택해 주세요.");
         }
+        if (r.getRidePref() == null) {
+            throw new IllegalArgumentException("탑승 선호 유형을 선택해 주세요.");
+        }
 
         LocalDateTime from = r.getDepartFrom();
         LocalDateTime until = r.getDepartUntil();
@@ -339,6 +344,7 @@ public class RideRequestDAO {
         r.setPassengerCount(rs.getInt("passenger_count"));
         r.setDesiredRiders(rs.getInt("desired_riders"));
         r.setPartnerType(RideRequest.PartnerType.valueOf(rs.getString("partner_type")));
+        r.setRidePref(RideRequest.RidePref.valueOf(rs.getString("ride_pref")));
         r.setDepartFrom(DaoUtil.getDateTime(rs, "depart_from"));
         r.setDepartUntil(DaoUtil.getDateTime(rs, "depart_until"));
         r.setMaxDetourM(rs.getInt("max_detour_m"));

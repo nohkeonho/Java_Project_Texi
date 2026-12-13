@@ -8,6 +8,7 @@
 -- 포함 내용 : schema.sql + consent_migration.sql + ride_migration.sql + gender_migration.sql 의 테이블 구조
 --            + 동승 스타일(ride_style) 컬럼 + week4_migration.sql(회원 유형·동승인원·즐겨찾기)
 --            + identity_migration.sql(신분 학생/일반 · 동승자 유형 = 매칭 조건)
+--            (탑승 선호 ride_pref = 조용히/대화 는 week4_migration 그대로, 매칭 조건이 아니라 표출만)
 --            + 시연용 고정 데이터
 --            (schema.sql 을 바꾸면 이 파일의 CREATE TABLE 부분도 같이 바꿔 줄 것)
 --
@@ -110,6 +111,7 @@ CREATE TABLE ride_request (
     passenger_count  TINYINT       NOT NULL DEFAULT 1,           -- ride_migration
     desired_riders   TINYINT       NOT NULL DEFAULT 4,           -- 동승인원 (week4_migration)
     partner_type     ENUM('ANY','STUDENT','GENERAL') NOT NULL DEFAULT 'ANY', -- 동승자 유형 = 매칭 조건 (identity_migration)
+    ride_pref        ENUM('ANY','QUIET','TALK') NOT NULL DEFAULT 'ANY', -- 탑승 선호(성향) = 매칭 결과에 표출만 (week4_migration)
     depart_from      DATETIME      NOT NULL,
     depart_until     DATETIME      NOT NULL,
     max_detour_m     INT           NOT NULL DEFAULT 2000,
@@ -297,6 +299,11 @@ INSERT INTO ride_request (request_id, member_id, origin_name, origin_lat, origin
 --   · 일반 신분 여성이 호출 → 회원06 은 "학생만" 이라 후보에서 빠진다
 --   INSERT 의 칸 목록을 고치지 않고 UPDATE 로 따로 쓰는 이유: 25줄을 모두 고치지 않아도 되고, 바뀐 부분이 한눈에 보인다.
 UPDATE ride_request SET partner_type = 'STUDENT' WHERE request_id = 20;  -- 회원06 (F, 학생) : 학생하고만
+
+-- [탑승 선호] 매칭 결과 화면에 동승자의 선호가 보이는지 확인용 (세 가지 값이 모두 나오게)
+UPDATE ride_request SET ride_pref = 'QUIET' WHERE request_id = 20;  -- 회원06 : 조용히 가고 싶어요
+UPDATE ride_request SET ride_pref = 'TALK'  WHERE request_id = 21;  -- 회원05 : 대화해도 좋아요
+-- 회원09(22번)는 ANY 그대로 → "상관없어요" 로 표시된다
 
 
 -- =====================================================================

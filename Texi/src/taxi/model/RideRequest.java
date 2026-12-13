@@ -34,6 +34,24 @@ public class RideRequest {
      *   비교할 신분은 회원 정보(member.identity, {@link Member.Identity})에 있다.
      * DB 의 partner_type ENUM 값과 이름이 같아야 한다. 값을 추가하려면 여기와 DB ENUM 을 같이 바꿀 것.
      */
+    /**
+     * 탑승 선호 유형 (성향) : 합승 상대에게 "나는 이렇게 가고 싶어요"를 알려 주는 값.
+     * 매칭 결과 화면에 동승자의 선호를 보여 준다(표출). 매칭 조건(거르기)에는 쓰지 않는다.
+     * (위의 동승자 유형 PartnerType 은 매칭 조건이고, 이건 보여 주기만 하는 값이라 서로 다르다)
+     * DB 의 ride_pref ENUM 값과 이름이 같아야 한다.
+     */
+    public enum RidePref {
+        ANY("상관없어요"),
+        QUIET("조용히 가고 싶어요"),
+        TALK("대화해도 좋아요");
+
+        private final String label;   // 화면에 보여 줄 문구
+
+        RidePref(String label) { this.label = label; }
+
+        public String getLabel() { return label; }
+    }
+
     public enum PartnerType {
         ANY("상관없음"),
         STUDENT("학생"),
@@ -77,7 +95,8 @@ public class RideRequest {
     //   기본값 4 = 좌석이 허락하는 만큼 (이 컬럼이 생기기 전과 똑같이 동작)
     private int desiredRiders = TAXI_SEATS;
 
-    private PartnerType partnerType = PartnerType.ANY;   // 동승자 유형 (기본: 상관없음)
+    private PartnerType partnerType = PartnerType.ANY;   // 동승자 유형 (기본: 상관없음) = 매칭 조건
+    private RidePref ridePref = RidePref.ANY;            // 탑승 선호 유형 (기본: 상관없어요) = 표출만
 
     private LocalDateTime departFrom;   // 가장 이른 출발 시각
     private LocalDateTime departUntil;  // 가장 늦은 출발 시각
@@ -113,6 +132,8 @@ public class RideRequest {
     public void setDesiredRiders(int desiredRiders) { this.desiredRiders = desiredRiders; }
     public PartnerType getPartnerType() { return partnerType; }
     public void setPartnerType(PartnerType partnerType) { this.partnerType = partnerType; }
+    public RidePref getRidePref() { return ridePref; }
+    public void setRidePref(RidePref ridePref) { this.ridePref = ridePref; }
     public LocalDateTime getDepartFrom() { return departFrom; }
     public void setDepartFrom(LocalDateTime departFrom) { this.departFrom = departFrom; }
     public LocalDateTime getDepartUntil() { return departUntil; }
@@ -131,6 +152,6 @@ public class RideRequest {
     @Override
     public String toString() {
         return "RideRequest{id=" + requestId + ", member=" + memberId + ", " + originName + " -> " + destName
-                + ", " + passengerCount + "명(희망 " + desiredRiders + "인), " + partnerType + ", " + departFrom + "~" + departUntil + ", status=" + status + "}";
+                + ", " + passengerCount + "명(희망 " + desiredRiders + "인), " + partnerType + ", " + ridePref + ", " + departFrom + "~" + departUntil + ", status=" + status + "}";
     }
 }

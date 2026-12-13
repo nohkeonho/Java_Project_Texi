@@ -8,8 +8,8 @@
 --  1) member.identity       : 회원 신분 (STUDENT=학생, GENERAL=일반). 회원가입 화면에서 본인이 고른다.
 --  2) ride_request.partner_type : 동승자 유형 (ANY=상관없음, STUDENT=학생만, GENERAL=일반만) = 매칭 조건
 --     → 서로의 조건을 모두 만족해야 후보·매칭이 된다. (RideRequestDAO.findCandidates, RideMatchDAO, 알고리즘)
---  3) ride_request.ride_pref (조용히/대화) 삭제 : 팀 결정으로 "탑승 선호" 를 학생/일반 조건으로 바꿈.
---     "조용히 갈래요" 같은 내용은 회원의 동승 스타일(ride_style)로 계속 적을 수 있다.
+--  ※ ride_request.ride_pref (탑승 선호: 조용히/대화) 는 그대로 둔다.
+--     탑승 선호(성향, 표출만)와 동승자 유형(학생/일반, 매칭 조건)은 서로 다른 피드백 항목이다.
 --
 -- partner_type 과 identity 의 값 이름(STUDENT/GENERAL)을 똑같이 만든 이유:
 --   SQL 에서 "o.partner_type = m.identity" 처럼 바로 비교할 수 있기 때문.
@@ -24,5 +24,4 @@ ALTER TABLE member
 ALTER TABLE ride_request
     ADD COLUMN partner_type ENUM('ANY','STUDENT','GENERAL') NOT NULL DEFAULT 'ANY'
         COMMENT '동승자 유형 = 매칭 조건: ANY=상관없음, STUDENT=학생만, GENERAL=일반만'
-        AFTER desired_riders,
-    DROP COLUMN ride_pref;
+        AFTER desired_riders;

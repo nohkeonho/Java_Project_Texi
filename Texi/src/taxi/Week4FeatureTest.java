@@ -19,7 +19,7 @@ import taxi.model.RideRequest;
  * 4주차 추가 기능 확인용 main. (week4_migration.sql 또는 integration_seed.sql 을 먼저 실행해 둘 것)
  *
  *  2번  member_type     : 가입 기본값 USER, 관리자 지정, 조회 시 enum 으로 읽히는지
- *  3·11 동승인원·유형   : 입력 검사, 후보 검색에서 희망 인원 반영, 매칭 저장 검사, 동승자 유형 저장
+ *  3·11 동승인원·유형   : 입력 검사, 후보 검색에서 희망 인원 반영, 매칭 저장 검사, 동승자 유형·탑승 선호 저장
  *  학생/일반           : 신분 저장, 후보 검색에서 "서로" 조건 거르기, 매칭 저장 검사, 알고리즘 그룹 검사
  *  반경 단계 확대       : 대기 시간 → 단계(0~2), 단계별 반경 1.5/2.2/2.9km, 단계당 5점 감점 (DB 불필요)
  *  4번  favorite_place  : 5개까지 저장, 6번째 거부, 별칭 중복 거부, 남의 것 삭제 불가, 삭제 후 다시 추가 가능
@@ -95,12 +95,21 @@ public class Week4FeatureTest {
         RideRequest ra = newRequest(a, 1, 2, RideRequest.PartnerType.GENERAL, base);
         RideRequest rb = newRequest(b, 1, 4, RideRequest.PartnerType.ANY, base);
         RideRequest rc = newRequest(c, 2, 4, RideRequest.PartnerType.ANY, base);
+        // 탑승 선호(성향, 표출만) : A 조용히 / B 대화 OK / C 상관없어요(기본값)
+        ra.setRidePref(RideRequest.RidePref.QUIET);
+        rb.setRidePref(RideRequest.RidePref.TALK);
+        RideRequest noPref = newRequest(a, 1, 2, RideRequest.PartnerType.ANY, base);
+        noPref.setRidePref(null);
+        expectFail("탑승 선호 null 거부", () -> requestDAO.insert(noPref));
         requestDAO.insert(ra);
         requestDAO.insert(rb);
         requestDAO.insert(rc);
         RideRequest readA = requestDAO.findById(ra.getRequestId());
-        check("저장 후 다시 읽기 (2인, 일반만)",
-                readA.getDesiredRiders() == 2 && readA.getPartnerType() == RideRequest.PartnerType.GENERAL);
+        check("저장 후 다시 읽기 (2인, 일반만, 조용히)",
+                readA.getDesiredRiders() == 2 && readA.getPartnerType() == RideRequest.PartnerType.GENERAL
+                        && readA.getRidePref() == RideRequest.RidePref.QUIET);
+        check("탑승 선호를 고르지 않으면 기본값 상관없어요",
+                requestDAO.findById(rc.getRequestId()).getRidePref() == RideRequest.RidePref.ANY);
 
         // (3) 후보 검색 : A 는 2인만 원하므로 1명짜리 B 만 후보, 2명짜리 C 는 빠져야 함
         List<RideRequest> candA = requestDAO.findCandidates(ra.getRequestId());
@@ -118,8 +127,9 @@ public class Week4FeatureTest {
         // (5) A + B 정상 매칭 → 동승자 유형이 그대로 저장돼 있는지
         long matchId = matchDAO.createMatch(newMatch(9000), List.of(mm(ra, 1, 1, 4400), mm(rb, 2, 2, 4600)));
         check("A+B 매칭 저장 (match_id=" + matchId + ")", matchId > 0);
-        check("매칭 후 B 의 동승자 유형 = 상관없음",
-                requestDAO.findById(rb.getRequestId()).getPartnerType() == RideRequest.PartnerType.ANY);
+        check("매칭 후 B 의 동승자 유형 = 상관없음, 탑승 선호 = 대화해도 좋아요",
+                requestDAO.findById(rb.getRequestId()).getPartnerType() == RideRequest.PartnerType.ANY
+                        && requestDAO.findById(rb.getRequestId()).getRidePref() == RideRequest.RidePref.TALK);
 
         // (6) 알고리즘도 동승인원을 지키는지 : 2인 희망자 1명 + 4인 희망자 3명 → 2인 희망자가 든 그룹은 2명 이하
         testMatcherGroupSize();

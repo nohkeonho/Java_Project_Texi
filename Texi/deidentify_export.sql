@@ -113,6 +113,7 @@ CREATE TABLE taxi_share_export.anon_request (
     passenger_count   TINYINT       NOT NULL,
     desired_riders    TINYINT       NOT NULL,
     partner_type      VARCHAR(7)    NOT NULL,                -- 동승자 유형 ANY/STUDENT/GENERAL (학생/일반 매칭 조건)
+    ride_pref         VARCHAR(5)    NOT NULL,                -- 탑승 선호 ANY/QUIET/TALK (표출만)
     depart_slot       DATETIME      NOT NULL,                -- 출발 희망 시작 시각 (30분 단위)
     window_min        INT           NOT NULL,                -- 출발 가능 시간 폭 (분)
     max_detour_m      INT           NOT NULL,
@@ -129,7 +130,7 @@ SELECT rq.anon_request_id,
        mp.anon_id,
        ROUND(r.origin_lat, 2), ROUND(r.origin_lng, 2),
        ROUND(r.dest_lat, 2),   ROUND(r.dest_lng, 2),
-       r.passenger_count, r.desired_riders, r.partner_type,
+       r.passenger_count, r.desired_riders, r.partner_type, r.ride_pref,
        FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(r.depart_from) / 1800) * 1800),
        TIMESTAMPDIFF(MINUTE, r.depart_from, r.depart_until),
        r.max_detour_m, r.est_distance_m, r.est_fare, r.status,

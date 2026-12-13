@@ -277,13 +277,15 @@ public class ApiDispatcher {
             case "getLoginNotice":
                 return json(app.getLoginNotice());
             case "requestRide": {
-                // desiredRiders·partnerType 은 4주차에 추가된 칸. 예전 앱이 보내지 않으면 "정원까지·상관없음"
+                // desiredRiders·partnerType·ridePref 는 4주차에 추가된 칸. 예전 앱이 보내지 않으면 "정원까지·상관없음"
                 Integer desired = ApiJson.integerOrNull(args, "desiredRiders");
                 RideRequest.PartnerType pref = ApiJson.partnerTypeFrom(ApiJson.str(args, "partnerType"));
+                RideRequest.RidePref ridePref = ApiJson.ridePrefFrom(ApiJson.str(args, "ridePref"));
                 return String.valueOf(app.requestRide(req(args, "origin"), req(args, "destination"),
                         ApiJson.integer(args, "passengers"),
                         desired == null ? RideRequest.TAXI_SEATS : desired,
-                        pref == null ? RideRequest.PartnerType.ANY : pref));
+                        pref == null ? RideRequest.PartnerType.ANY : pref,
+                        ridePref == null ? RideRequest.RidePref.ANY : ridePref));
             }
             case "cancelRequest":
                 app.cancelRequest();

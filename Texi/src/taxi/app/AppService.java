@@ -354,15 +354,22 @@ public class AppService {
         return requestRide(originName, destName, passengers, RideRequest.TAXI_SEATS, RideRequest.PartnerType.ANY);
     }
 
+    /** 동승인원·동승자 유형만 지정하는 합승 호출. 탑승 선호는 "상관없어요" */
+    public long requestRide(String originName, String destName, int passengers,
+                            int desiredRiders, RideRequest.PartnerType partnerType) throws AppException {
+        return requestRide(originName, destName, passengers, desiredRiders, partnerType, RideRequest.RidePref.ANY);
+    }
+
     /**
-     * 동승인원·동승자 유형까지 지정하는 합승 호출. (4주차 피드백)
+     * 동승인원·동승자 유형·탑승 선호까지 지정하는 합승 호출. (4주차 피드백) 호출 화면은 이 메서드를 쓴다.
      *
      * @param passengers    내 일행 수 (본인 포함, 1~3)
      * @param desiredRiders 동승인원 = 나 포함 택시 전체 희망 인원 (2~4, 일행 수보다 커야 함)
      * @param partnerType   동승자 유형 (상관없음/학생/일반) = 매칭 조건. 상대의 신분이 이 조건에 맞아야 매칭된다
+     * @param ridePref      탑승 선호 (상관없어요/조용히/대화) = 매칭 결과 화면에서 동승자에게 보여 주기만 한다
      */
-    public long requestRide(String originName, String destName, int passengers,
-                            int desiredRiders, RideRequest.PartnerType partnerType) throws AppException {
+    public long requestRide(String originName, String destName, int passengers, int desiredRiders,
+                            RideRequest.PartnerType partnerType, RideRequest.RidePref ridePref) throws AppException {
         requireLogin();
         PlaceDirectory.Place origin = findPlace(originName, "출발지");
         PlaceDirectory.Place dest = findPlace(destName, "도착지");
@@ -382,6 +389,7 @@ public class AppService {
         r.setPassengerCount(passengers);
         r.setDesiredRiders(desiredRiders);
         r.setPartnerType(partnerType);
+        r.setRidePref(ridePref);
         r.setDepartFrom(now);
         r.setDepartUntil(now.plusMinutes(DEPART_WINDOW_MINUTES));
         r.setEstDistanceM((int) Math.round(soloKm * 1000));
@@ -1101,7 +1109,7 @@ public class AppService {
                     session.isLoggedIn() && mm.getMemberId() == session.getMemberId(),
                     mm.getResponse() == MatchMember.Response.ACCEPTED,
                     m.getAvgRating(), m.getRatingCount(),
-                    r.getOriginLat(), r.getOriginLng(), r.getPassengerCount(), m.getIdentity()));
+                    r.getOriginLat(), r.getOriginLng(), r.getPassengerCount(), m.getIdentity(), r.getRidePref()));
         }
         return new MatchView(matchId, match.getStatus(), destination,
                 match.getTotalFare() == null ? 0 : match.getTotalFare(),

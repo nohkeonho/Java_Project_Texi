@@ -166,6 +166,7 @@ public final class ApiJson {
                 .put("originLng", r.getOriginLng())
                 .put("passengerCount", r.getPassengerCount())
                 .put("identity", r.getIdentity().name())
+                .put("ridePref", r.getRidePref().name())
                 .toString();
     }
 
@@ -273,7 +274,7 @@ public final class ApiJson {
             list.add(new MatchView.Rider(lng(r, "memberId"), str(r, "nickname"), str(r, "originName"),
                     integer(r, "pickupOrder"), integer(r, "fareShare"), bool(r, "me"), bool(r, "accepted"),
                     dbl(r, "avgRating"), integer(r, "ratingCount"), dbl(r, "originLat"), dbl(r, "originLng"),
-                    integer(r, "passengerCount"), identityFrom(str(r, "identity"))));
+                    integer(r, "passengerCount"), identityFrom(str(r, "identity")), ridePrefFrom(str(r, "ridePref"))));
         }
         return list;
     }
@@ -285,6 +286,18 @@ public final class ApiJson {
         }
         try {
             return RideRequest.PartnerType.valueOf(s);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** 글자 → 탑승 선호 enum. 없거나 모르는 값이면 null (Rider 가 "상관없어요" 로 바꿔 준다) */
+    public static RideRequest.RidePref ridePrefFrom(String s) {
+        if (s == null) {
+            return null;
+        }
+        try {
+            return RideRequest.RidePref.valueOf(s);
         } catch (IllegalArgumentException e) {
             return null;
         }

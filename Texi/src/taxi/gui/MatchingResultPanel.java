@@ -98,7 +98,7 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
                 BorderFactory.createLineBorder(TaxiSharePrototype.BORDER_GRAY, 1, true),
                 new EmptyBorder(12, 16, 12, 16)
         ));
-        partnerInfoCard.setMaximumSize(new Dimension(350, 170));
+        partnerInfoCard.setMaximumSize(new Dimension(350, 230));   // 동승자마다 탑승 선호 한 줄이 더 붙어서(최대 3명) 170 → 230
         partnerInfoCard.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         partnerNameLabel = createLeftLabel("", 14, Font.BOLD, TaxiSharePrototype.TEXT_DARK);
@@ -383,6 +383,11 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
             names.append(r.isMe() ? " (나)" : " <font color='#787878'>" + r.getRatingText() + "</font>");
             if (r.getPassengerCount() > 1) {
                 names.append(" · 일행 ").append(r.getPassengerCount()).append("명");
+            }
+            // [4주차 피드백] 동승자의 탑승 선호(성향) 표출. "상관없어요" 도 표시한다
+            //   (생략하면 "선호가 없는 것"인지 "화면이 못 받아 온 것"인지 구분할 수 없으므로)
+            if (!r.isMe()) {
+                names.append("<br>&nbsp;&nbsp;&nbsp;<font color='#2E6BE6'>“").append(r.getRidePrefText()).append("”</font>");
             }
             if (!r.isMe() && !r.isAccepted()) {
                 names.append(" <font color='#E1412D'>수락 대기</font>");

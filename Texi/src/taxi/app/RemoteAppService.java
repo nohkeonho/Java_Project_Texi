@@ -186,10 +186,17 @@ public class RemoteAppService extends AppService {
     @Override
     public long requestRide(String originName, String destName, int passengers,
                             int desiredRiders, RideRequest.PartnerType partnerType) throws AppException {
+        return requestRide(originName, destName, passengers, desiredRiders, partnerType, RideRequest.RidePref.ANY);
+    }
+
+    @Override
+    public long requestRide(String originName, String destName, int passengers, int desiredRiders,
+                            RideRequest.PartnerType partnerType, RideRequest.RidePref ridePref) throws AppException {
         Object data = call("requestRide", new ApiJson.Obj()
                 .put("origin", originName).put("destination", destName).put("passengers", passengers)
                 .put("desiredRiders", desiredRiders)
-                .put("partnerType", partnerType == null ? null : partnerType.name()));
+                .put("partnerType", partnerType == null ? null : partnerType.name())
+                .put("ridePref", ridePref == null ? null : ridePref.name()));
         return Math.round(SimpleJson.num(data));
     }
 

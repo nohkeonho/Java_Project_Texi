@@ -6,6 +6,7 @@ import java.util.List;
 
 import taxi.model.RideMatch;
 import taxi.model.Member;
+import taxi.model.RideRequest;
 
 /**
  * 매칭 결과 화면·결제 완료 화면에 보여 줄 내용을 한 번에 담은 클래스.
@@ -30,10 +31,12 @@ public class MatchView {
         private final double originLng;
         private final int passengerCount;  // 이 요청으로 함께 타는 인원 (본인 포함, 1~3). 카드 1줄 = 요청 1건이므로 따로 보여 줘야 한다
         private final Member.Identity identity;   // 이 사람의 신분 (학생/일반). 매칭 결과 화면에 배지로 표시
+        private final RideRequest.RidePref ridePref;   // 탑승 선호 (조용히/대화). 매칭 결과 화면에 표출
 
         Rider(long memberId, String nickname, String originName, int pickupOrder,
               int fareShare, boolean me, boolean accepted, double avgRating, int ratingCount,
-              double originLat, double originLng, int passengerCount, Member.Identity identity) {
+              double originLat, double originLng, int passengerCount, Member.Identity identity,
+              RideRequest.RidePref ridePref) {
             this.memberId = memberId;
             this.nickname = nickname;
             this.originName = originName;
@@ -48,6 +51,8 @@ public class MatchView {
             this.passengerCount = passengerCount;
             // 예전 서버가 보낸 JSON 처럼 값이 없으면 기본값(일반)으로 본다 (회원가입 기본값과 같음)
             this.identity = (identity == null) ? Member.Identity.GENERAL : identity;
+            // 예전 서버가 보낸 JSON 처럼 값이 없으면 "상관없어요" 로 본다
+            this.ridePref = (ridePref == null) ? RideRequest.RidePref.ANY : ridePref;
         }
 
         public long getMemberId() { return memberId; }
@@ -66,6 +71,10 @@ public class MatchView {
 
         /** 화면 표시용 신분 문구. 예) "학생" / "일반" */
         public String getIdentityText() { return identity.getLabel(); }
+        public RideRequest.RidePref getRidePref() { return ridePref; }
+
+        /** 화면 표시용 탑승 선호 문구. 예) "조용히 가고 싶어요" */
+        public String getRidePrefText() { return ridePref.getLabel(); }
 
         /** 화면 표시용 평점 문구. 예) "★4.8 (5)" / 평점이 없으면 "신규" */
         public String getRatingText() {
