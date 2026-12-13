@@ -22,13 +22,18 @@ public class MemberDAO {
 
     // 조회할 때 자주 쓰는 컬럼 목록 (비밀번호 해시 포함)
     private static final String COLUMNS =
-            "member_id, email, password_hash, nickname, gender, "
+            "member_id, email, password_hash, nickname, gender, member_type, "
           + "location_agreed_at, ride_style, is_virtual, avg_rating, rating_count, status, created_at";
 
-    /** 회원 가입. 새로 만들어진 member_id 를 돌려준다. */
+    /**
+     * 회원 가입. 새로 만들어진 member_id 를 돌려준다.
+     * member_type 은 객체에 값이 있으면 그 값, 없으면(null) USER 로 저장한다.
+     * (AuthService.signUp 은 Member 를 새로 만들기 때문에 항상 USER 가 들어간다)
+     */
     public long insert(Member m) throws SQLException {
-        String sql = "INSERT INTO member (email, password_hash, nickname, gender, is_virtual) "
-                   + "VALUES (?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO member (email, password_hash, nickname, gender, member_type, is_virtual) "
+                   + "VALUES (?, ?, ?, ?, ?, ?)";
+        Member.Type type = (m.getMemberType() == null) ? Member.Type.USER : m.getMemberType();
         // RETURN_GENERATED_KEYS : AUTO_INCREMENT 로 생성된 번호를 돌려받겠다는 옵션
         try (Connection con = DBConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -36,7 +41,8 @@ public class MemberDAO {
             ps.setString(2, m.getPasswordHash());
             ps.setString(3, m.getNickname());
             ps.setString(4, m.getGender());
-            ps.setBoolean(5, m.isVirtual());
+            ps.setString(5, type.name());   // enum -> 문자열 ("USER" / "ADMIN")
+            ps.setBoolean(6, m.isVirtual());
             ps.executeUpdate();
 
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -156,6 +162,37 @@ public class MemberDAO {
         }
     }
 
+    /**
+     * 회원 유형 변경 (일반 회원 ↔ 관리자).
+     * 화면에 버튼으로 노출하지 말고, 관리자 계정을 처음 지정할 때나 테스트에서만 쓴다.
+     *
+     * @return 바뀐 행이 있으면 true (없는 회원 번호면 false)
+     */
+    public boolean updateMemberType(long memberId, Member.Type type) throws SQLException {
+        if (type == null) {
+            throw new IllegalArgumentException("회원 유형이 없습니다.");
+        }
+        String sql = "UPDATE member SET member_type = ? WHERE member_id = ?";
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setString(1, type.name());
+            ps.setLong(2, memberId);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    /** 이 회원이 관리자인지 확인. 관리자 전용 기능(신고 처리 등) 앞에서 권한 검사용으로 쓴다. 없는 회원이면 false. */
+    public boolean isAdmin(long memberId) throws SQLException {
+        String sql = "SELECT 1 FROM member WHERE member_id = ? AND member_type = 'ADMIN' AND status = 'ACTIVE'";
+        try (Connection con = DBConnection.getConnection();
+             PreparedStatement ps = con.prepareStatement(sql)) {
+            ps.setLong(1, memberId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // 내부 도우미 메서드
     // ------------------------------------------------------------------
@@ -178,6 +215,7 @@ public class MemberDAO {
         m.setPasswordHash(rs.getString("password_hash"));
         m.setNickname(rs.getString("nickname"));
         m.setGender(rs.getString("gender"));
+        m.setMemberType(Member.Type.valueOf(rs.getString("member_type")));   // 문자열 -> enum
         m.setLocationAgreedAt(DaoUtil.getDateTime(rs, "location_agreed_at"));
         m.setRideStyle(rs.getString("ride_style"));
         m.setVirtual(rs.getBoolean("is_virtual"));

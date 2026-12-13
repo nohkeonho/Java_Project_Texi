@@ -55,7 +55,9 @@ public class ScoreBasedMatcher {
         public final long requestTimeMillis;
         public final double rating;        // 사용자 평점 (신규 유저 기본값 3.5)
         public final boolean isRestricted; // 신고 누적 이용 제한 여부
+        public final int maxGroupSize;     // 동승인원: 나 포함 택시 전체 희망 인원 (2~4, 기본 4 = 정원까지)
 
+        /** 동승인원을 지정하지 않는 기존 생성자 → 정원(4명)까지 허용. 시뮬레이터 등 기존 코드는 그대로 동작한다. */
         public UserRequest(
                 String userId,
                 String originName,
@@ -68,6 +70,29 @@ public class ScoreBasedMatcher {
                 double rating,
                 boolean isRestricted
         ) {
+            this(userId, originName, origin, destinationName, destination, maxDetourRatio, passengerCount,
+                    requestTimeMillis, rating, isRestricted, MAX_TAXI_CAPACITY);
+        }
+
+        /**
+         * 동승인원(maxGroupSize)까지 받는 생성자.
+         * 예) maxGroupSize = 2 → 이 사람이 들어간 그룹은 총 2명을 넘을 수 없다.
+         */
+        public UserRequest(
+                String userId,
+                String originName,
+                LatLng origin,
+                String destinationName,
+                LatLng destination,
+                double maxDetourRatio,
+                int passengerCount,
+                long requestTimeMillis,
+                double rating,
+                boolean isRestricted,
+                int maxGroupSize
+        ) {
+            // 범위를 벗어난 값이 와도 알고리즘이 망가지지 않게 1~정원 사이로 맞춘다
+            this.maxGroupSize = Math.max(1, Math.min(MAX_TAXI_CAPACITY, maxGroupSize));
             this.userId = userId;
             this.originName = originName;
             this.origin = origin;
@@ -173,14 +198,17 @@ public class ScoreBasedMatcher {
             List<UserRequest> group = new ArrayList<>();
             group.add(anchor);
             int currentPassengers = anchor.passengerCount;
+            // 그룹 정원 = 그룹 안의 사람들이 원하는 동승인원 중 가장 작은 값 (아무도 원치 않는 인원으로 묶지 않기 위해)
+            int groupCapacity = anchor.maxGroupSize;
 
-            while (currentPassengers < MAX_TAXI_CAPACITY) {
+            while (currentPassengers < groupCapacity) {
                 UserRequest bestCandidate = null;
                 double bestGroupScore = -1.0;
 
                 for (UserRequest candidate : unmatched) {
-                    // 1) 정원 초과 검사
-                    if (currentPassengers + candidate.passengerCount > MAX_TAXI_CAPACITY) {
+                    // 1) 정원 초과 검사 : 택시 정원 + 그룹·후보가 원하는 동승인원까지 함께 확인
+                    int capacityWithCandidate = Math.min(groupCapacity, candidate.maxGroupSize);
+                    if (currentPassengers + candidate.passengerCount > capacityWithCandidate) {
                         continue;
                     }
                     // 2) 동일 목적지 필수 검사 (목적지가 같은 사람만 탑승)
@@ -212,6 +240,7 @@ public class ScoreBasedMatcher {
                 if (bestCandidate != null) {
                     group.add(bestCandidate);
                     currentPassengers += bestCandidate.passengerCount;
+                    groupCapacity = Math.min(groupCapacity, bestCandidate.maxGroupSize);
                     unmatched.remove(bestCandidate);
                 } else {
                     break;

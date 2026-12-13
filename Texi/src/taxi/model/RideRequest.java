@@ -21,6 +21,26 @@ public class RideRequest {
     /** 요청 1건의 최대 인원. 합승 상대가 최소 1명은 타야 하므로 좌석 수 - 1 */
     public static final int MAX_PASSENGERS = TAXI_SEATS - 1;
 
+    /** 동승인원(택시 전체 희망 인원)의 최소값. 나 혼자면 합승이 아니므로 2명부터 */
+    public static final int MIN_DESIRED_RIDERS = 2;
+
+    /**
+     * 탑승 선호 유형 : 합승 상대에게 "나는 이렇게 가고 싶어요"를 알려 주는 값.
+     * 매칭 결과 화면에 상대방의 선호 유형을 보여 준다(표출). 매칭 조건(거르기)에는 쓰지 않는다.
+     * DB 의 ride_pref ENUM 값과 이름이 같아야 한다. 값을 추가하려면 여기와 DB ENUM 을 같이 바꿀 것.
+     */
+    public enum RidePref {
+        ANY("상관없어요"),
+        QUIET("조용히 가고 싶어요"),
+        TALK("대화해도 좋아요");
+
+        private final String label;   // 화면에 보여 줄 문구
+
+        RidePref(String label) { this.label = label; }
+
+        public String getLabel() { return label; }
+    }
+
     private long requestId;
     private long memberId;
 
@@ -31,7 +51,16 @@ public class RideRequest {
     private double destLat;
     private double destLng;
 
-    private int passengerCount = 1;   // 본인 포함 탑승 인원 (1 ~ MAX_PASSENGERS)
+    private int passengerCount = 1;   // 본인 포함 탑승 인원 (1 ~ MAX_PASSENGERS) = "내 일행" 수
+
+    // 동승인원 : 합승 상대까지 합쳐서 "택시 한 대에 총 몇 명까지 타고 싶은지" (나 포함, 2 ~ TAXI_SEATS)
+    //   호출 화면의 "2인 / 3인 / 4인 매칭" 선택값이 여기에 들어간다.
+    //   예) passengerCount=1, desiredRiders=2  → 나 + 상대 1명
+    //       passengerCount=2, desiredRiders=4  → 나와 친구 + 상대 최대 2명
+    //   기본값 4 = 좌석이 허락하는 만큼 (이 컬럼이 생기기 전과 똑같이 동작)
+    private int desiredRiders = TAXI_SEATS;
+
+    private RidePref ridePref = RidePref.ANY;   // 탑승 선호 유형 (기본: 상관없어요)
 
     private LocalDateTime departFrom;   // 가장 이른 출발 시각
     private LocalDateTime departUntil;  // 가장 늦은 출발 시각
@@ -63,6 +92,10 @@ public class RideRequest {
     public void setDestLng(double destLng) { this.destLng = destLng; }
     public int getPassengerCount() { return passengerCount; }
     public void setPassengerCount(int passengerCount) { this.passengerCount = passengerCount; }
+    public int getDesiredRiders() { return desiredRiders; }
+    public void setDesiredRiders(int desiredRiders) { this.desiredRiders = desiredRiders; }
+    public RidePref getRidePref() { return ridePref; }
+    public void setRidePref(RidePref ridePref) { this.ridePref = ridePref; }
     public LocalDateTime getDepartFrom() { return departFrom; }
     public void setDepartFrom(LocalDateTime departFrom) { this.departFrom = departFrom; }
     public LocalDateTime getDepartUntil() { return departUntil; }
@@ -81,6 +114,6 @@ public class RideRequest {
     @Override
     public String toString() {
         return "RideRequest{id=" + requestId + ", member=" + memberId + ", " + originName + " -> " + destName
-                + ", " + passengerCount + "명, " + departFrom + "~" + departUntil + ", status=" + status + "}";
+                + ", " + passengerCount + "명(희망 " + desiredRiders + "인), " + ridePref + ", " + departFrom + "~" + departUntil + ", status=" + status + "}";
     }
 }

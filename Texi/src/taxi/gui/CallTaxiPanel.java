@@ -12,7 +12,11 @@ import java.util.function.Consumer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 
+import java.util.List;
+
 import taxi.app.AppService;
+import taxi.model.FavoritePlace;
+import taxi.model.RideRequest;
 
 /**
  * 택시(합승) 호출 화면.
@@ -20,6 +24,9 @@ import taxi.app.AppService;
  *   - 예상 요금: 고정 12,000원 대신 알고리즘의 거리·요금 계산(AppService.estimateSoloFare)을 쓴다.
  *   - 탑승 인원: 서버 B 규칙상 한 요청은 1~3명 (합승 상대가 최소 1명은 타야 하므로 4인 버튼은 비활성화)
  *   - 호출 버튼: AppService.requestRide() 로 DB 에 요청을 저장한 뒤 매칭 화면으로 이동한다.
+ * [4주차 피드백]
+ *   - 동승인원(나 포함 택시 전체 희망 인원)과 탑승 선호 유형을 골라서 호출한다.
+ *   - 경로 입력창 옆 ★ 버튼 : 즐겨찾기 장소(최대 5개)를 출발지·도착지로 넣거나 추가·삭제한다.
  */
 public class CallTaxiPanel extends JPanel implements ScreenListener {
     private static final String DEFAULT_ORIGIN = "선문대학교";
@@ -45,6 +52,26 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
     private Timer routeChangeTimer;    // 입력이 멈추고 0.5초 뒤에 한 번만 지도·요금을 다시 구한다
     private int fareRequestSeq = 0;    // 요금 요청 번호 (늦게 도착한 옛날 결과는 버리기 위해)
     private int lastSharedFare = 0;    // 마지막으로 계산한 "합승 시 예상 금액" (호출할 때 다음 화면에 넘김)
+
+    // [4주차 피드백] 동승인원·탑승 선호 유형
+    private JComboBox<DesiredOption> desiredCombo;
+    private JComboBox<RideRequest.RidePref> prefCombo;
+
+    /** 동승인원 선택지 하나. 콤보박스에는 toString() 글자가 보인다. */
+    private static final class DesiredOption {
+        final int riders;
+        final String text;
+
+        DesiredOption(int riders, String text) {
+            this.riders = riders;
+            this.text = text;
+        }
+
+        @Override
+        public String toString() {
+            return text;
+        }
+    }
 
     public CallTaxiPanel(TaxiSharePrototype mainFrame) {
         this.mainFrameRef = mainFrame;
@@ -96,17 +123,17 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
             }
         };
         routeBar.setOpaque(false);
-        routeBar.setBounds(62, 12, 318, 40);
+        routeBar.setBounds(62, 12, 274, 40);   // 오른쪽에 ★(즐겨찾기) 버튼 자리를 남긴다
 
         JLabel originDot = UIComponents.createLabel("◉", 12, Font.BOLD, TaxiSharePrototype.PRIMARY_BLUE);
-        originField = new JTextField(DEFAULT_ORIGIN, 8);
+        originField = new JTextField(DEFAULT_ORIGIN, 7);
         originField.setFont(new Font("맑은 고딕", Font.BOLD, 13));
         originField.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
 
         JLabel arrowText = UIComponents.createLabel("→", 14, Font.PLAIN, TaxiSharePrototype.TEXT_GRAY);
 
         JLabel destDot = UIComponents.createLabel("◉", 12, Font.BOLD, TaxiSharePrototype.TEXT_DARK);
-        destField = new JTextField(DEFAULT_DEST, 8);
+        destField = new JTextField(DEFAULT_DEST, 7);
         destField.setFont(new Font("맑은 고딕", Font.BOLD, 13));
         destField.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
 
@@ -129,6 +156,18 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         routeBar.add(destDot);
         routeBar.add(destField);
         mapCanvas.add(routeBar);
+
+        // [4주차 피드백] 즐겨찾기 버튼 : 누르면 즐겨찾기 메뉴(출발지로·도착지로·추가·삭제)가 열린다
+        JButton favButton = new JButton("★");
+        favButton.setFont(new Font("맑은 고딕", Font.BOLD, 16));
+        favButton.setForeground(new Color(245, 180, 0));
+        favButton.setBackground(Color.WHITE);
+        favButton.setFocusPainted(false);
+        favButton.setBorder(BorderFactory.createLineBorder(new Color(230, 230, 230), 1, true));
+        favButton.setToolTipText("즐겨찾기 장소 (최대 " + taxi.dao.FavoritePlaceDAO.MAX_PER_MEMBER + "개)");
+        favButton.setBounds(342, 12, 42, 40);
+        favButton.addActionListener(e -> openFavoriteMenu(favButton));
+        mapCanvas.add(favButton);
 
         // 실제 지도가 안 나올 때(키 없음·인터넷 끊김)만 보이는 안내 표시
         JLabel apiTag = new JLabel("예시 지도 (지도 API 미연결)", SwingConstants.CENTER);
@@ -211,7 +250,44 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         paxGroup.clearSelection();
 
         bottomSheet.add(paxGrid);
-        bottomSheet.add(Box.createVerticalStrut(18));
+        bottomSheet.add(Box.createVerticalStrut(12));
+
+        // [4주차 피드백] 동승인원 + 탑승 선호 유형 (한 줄에 두 개)
+        JPanel optionRow = new JPanel(new GridLayout(2, 2, 8, 4));
+        optionRow.setOpaque(false);
+        optionRow.setMaximumSize(new Dimension(350, 52));
+        optionRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+        optionRow.add(UIComponents.createLabel("동승인원 (나 포함 택시 전체)", 12, Font.BOLD, TaxiSharePrototype.TEXT_GRAY));
+        optionRow.add(UIComponents.createLabel("탑승 선호", 12, Font.BOLD, TaxiSharePrototype.TEXT_GRAY));
+
+        desiredCombo = new JComboBox<>(new DesiredOption[] {
+                new DesiredOption(RideRequest.TAXI_SEATS, "상관없음 (최대 4인)"),
+                new DesiredOption(2, "2인 매칭"),
+                new DesiredOption(3, "3인 매칭"),
+        });
+        desiredCombo.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
+        desiredCombo.setToolTipText("나와 일행을 포함해서 택시에 최대 몇 명이 탈지 고르세요");
+        optionRow.add(desiredCombo);
+
+        prefCombo = new JComboBox<>(RideRequest.RidePref.values());
+        prefCombo.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
+        // enum 이름(QUIET) 대신 한글 문구("조용히 가고 싶어요")가 보이게 그리는 방법을 바꾼다
+        prefCombo.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                          boolean isSelected, boolean cellHasFocus) {
+                super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
+                if (value instanceof RideRequest.RidePref) {
+                    setText(((RideRequest.RidePref) value).getLabel());
+                }
+                return this;
+            }
+        });
+        prefCombo.setToolTipText("매칭된 동승자에게 보여요");
+        optionRow.add(prefCombo);
+
+        bottomSheet.add(optionRow);
+        bottomSheet.add(Box.createVerticalStrut(14));
 
         JPanel fareHeader = new JPanel(new BorderLayout());
         fareHeader.setOpaque(false);
@@ -289,10 +365,21 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
             }
 
             int pax = selectedPax;
+            int desired = ((DesiredOption) desiredCombo.getSelectedItem()).riders;
+            RideRequest.RidePref pref = (RideRequest.RidePref) prefCombo.getSelectedItem();
+            // 내 일행만으로 동승인원이 꽉 차면 합승 상대가 탈 자리가 없다 (서버도 막지만, 미리 알려 주면 덜 헷갈린다)
+            if (desired <= pax) {
+                JOptionPane.showMessageDialog(this,
+                        "동승인원(" + desired + "인)이 우리 일행(" + pax + "명)보다 많아야 합승 상대가 탈 수 있어요.\n"
+                                + "동승인원을 늘리거나 '상관없음'을 골라 주세요.",
+                        "동승인원 확인",
+                        JOptionPane.WARNING_MESSAGE);
+                return;
+            }
             int estimate = lastSharedFare;   // 화면에 보이던 예상 금액 (다시 API 를 부르지 않는다)
             // DB 에 요청 저장 (정지 회원·위치 미동의·같은 시간대 중복 요청은 여기서 막히고 안내창이 뜬다)
             BackgroundTask.run(this, callBtn,
-                    () -> app.requestRide(origin, dest, pax),
+                    () -> app.requestRide(origin, dest, pax, desired, pref),
                     requestId -> {
                         mainFrame.setTripInfo(origin, dest, estimate);
                         mainFrame.showScreen("MATCHING");
@@ -467,6 +554,84 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         if (priceLabel != null) priceLabel.setText("-");
         if (originalPriceLabel != null) originalPriceLabel.setText(" ");
         if (saveInfoLabel != null) saveInfoLabel.setText("탑승 인원을 선택해주세요");
+        if (desiredCombo != null) desiredCombo.setSelectedIndex(0);
+        if (prefCombo != null) prefCombo.setSelectedItem(RideRequest.RidePref.ANY);
+    }
+
+    // =================================================================
+    // [4주차 피드백] 즐겨찾기 메뉴
+    // =================================================================
+
+    /** ★ 버튼을 누르면: 서버에서 즐겨찾기를 불러온 뒤 버튼 아래에 메뉴를 띄운다. */
+    private void openFavoriteMenu(JButton button) {
+        BackgroundTask.run(this, button, app::getFavorites, list -> showFavoriteMenu(button, list));
+    }
+
+    private void showFavoriteMenu(JButton button, List<FavoritePlace> favorites) {
+        JPopupMenu menu = new JPopupMenu();
+        if (favorites.isEmpty()) {
+            JMenuItem empty = new JMenuItem("저장된 즐겨찾기가 없어요");
+            empty.setEnabled(false);
+            menu.add(empty);
+        }
+        // 즐겨찾기 하나마다 하위 메뉴: 출발지로 / 도착지로 / 삭제
+        for (FavoritePlace f : favorites) {
+            JMenu item = new JMenu(f.toString());   // "집 - 선문대학교"
+            JMenuItem asOrigin = new JMenuItem("출발지로 설정");
+            asOrigin.addActionListener(e -> setRoute(f.getPlaceName(), getDestinationText()));
+            JMenuItem asDest = new JMenuItem("도착지로 설정");
+            asDest.addActionListener(e -> setRoute(getOriginText(), f.getPlaceName()));
+            JMenuItem delete = new JMenuItem("삭제");
+            delete.addActionListener(e -> deleteFavorite(button, f));
+            item.add(asOrigin);
+            item.add(asDest);
+            item.addSeparator();
+            item.add(delete);
+            menu.add(item);
+        }
+        menu.addSeparator();
+
+        boolean full = favorites.size() >= taxi.dao.FavoritePlaceDAO.MAX_PER_MEMBER;
+        String suffix = full ? " (최대 " + taxi.dao.FavoritePlaceDAO.MAX_PER_MEMBER + "개, 먼저 삭제해 주세요)" : "";
+        JMenuItem addOrigin = new JMenuItem("현재 출발지를 즐겨찾기에 추가" + suffix);
+        addOrigin.addActionListener(e -> addFavorite(button, getOriginText()));
+        JMenuItem addDest = new JMenuItem("현재 도착지를 즐겨찾기에 추가" + suffix);
+        addDest.addActionListener(e -> addFavorite(button, getDestinationText()));
+        // 5개면 메뉴를 막아 두지만, 서버(FavoritePlaceDAO)도 6번째를 거부하므로 이중으로 안전하다
+        addOrigin.setEnabled(!full);
+        addDest.setEnabled(!full);
+        menu.add(addOrigin);
+        menu.add(addDest);
+
+        menu.show(button, 0, button.getHeight());
+    }
+
+    private void addFavorite(JButton button, String placeName) {
+        if (placeName.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "먼저 장소를 입력해 주세요.", "즐겨찾기", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        String alias = JOptionPane.showInputDialog(this,
+                "'" + placeName + "' 을(를) 어떤 이름으로 저장할까요? (예: 집, 학교)", "즐겨찾기 추가",
+                JOptionPane.QUESTION_MESSAGE);
+        if (alias == null) {
+            return;   // 취소
+        }
+        BackgroundTask.run(this, button, () -> app.addFavorite(alias, placeName),
+                saved -> JOptionPane.showMessageDialog(this, "'" + saved + "' 즐겨찾기에 저장했어요.",
+                        "즐겨찾기", JOptionPane.INFORMATION_MESSAGE));
+    }
+
+    private void deleteFavorite(JButton button, FavoritePlace f) {
+        int answer = JOptionPane.showConfirmDialog(this, "'" + f + "' 즐겨찾기를 삭제할까요?", "즐겨찾기 삭제",
+                JOptionPane.YES_NO_OPTION);
+        if (answer != JOptionPane.YES_OPTION) {
+            return;
+        }
+        BackgroundTask.run(this, button, () -> {
+            app.deleteFavorite(f.getFavoriteId());
+            return null;
+        }, ignored -> { });
     }
 
     /** 호출 화면 지도: 카카오 지도 이미지가 없을 때는 아래의 그림 지도를 그린다. */

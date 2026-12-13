@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import taxi.map.SimpleJson;
+import taxi.model.FavoritePlace;
+import taxi.model.RideRequest;
 import taxi.model.Member;
 import taxi.model.RatingSummary;
 import taxi.model.Report;
@@ -169,9 +171,35 @@ public class RemoteAppService extends AppService {
 
     @Override
     public long requestRide(String originName, String destName, int passengers) throws AppException {
+        return requestRide(originName, destName, passengers, RideRequest.TAXI_SEATS, RideRequest.RidePref.ANY);
+    }
+
+    @Override
+    public long requestRide(String originName, String destName, int passengers,
+                            int desiredRiders, RideRequest.RidePref ridePref) throws AppException {
         Object data = call("requestRide", new ApiJson.Obj()
-                .put("origin", originName).put("destination", destName).put("passengers", passengers));
+                .put("origin", originName).put("destination", destName).put("passengers", passengers)
+                .put("desiredRiders", desiredRiders)
+                .put("ridePref", ridePref == null ? null : ridePref.name()));
         return Math.round(SimpleJson.num(data));
+    }
+
+    // ---- 즐겨찾기 (4주차 피드백) ----
+
+    @Override
+    public List<FavoritePlace> getFavorites() throws AppException {
+        return ApiJson.favoritesFrom(call("getFavorites", null));
+    }
+
+    @Override
+    public FavoritePlace addFavorite(String alias, String placeName) throws AppException {
+        return ApiJson.favoriteFrom(call("addFavorite", new ApiJson.Obj()
+                .put("alias", alias).put("placeName", placeName)));
+    }
+
+    @Override
+    public void deleteFavorite(long favoriteId) throws AppException {
+        call("deleteFavorite", new ApiJson.Obj().put("favoriteId", favoriteId));
     }
 
     @Override

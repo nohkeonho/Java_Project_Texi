@@ -378,6 +378,10 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
             if (r.getPassengerCount() > 1) {
                 names.append(" · 일행 ").append(r.getPassengerCount()).append("명");
             }
+            // [4주차 피드백] 동승자의 탑승 선호 유형 표출 ("상관없어요" 는 정보가 없으니 생략해서 줄을 짧게)
+            if (!r.isMe() && r.getRidePref() != taxi.model.RideRequest.RidePref.ANY) {
+                names.append("<br>&nbsp;&nbsp;&nbsp;<font color='#2E6BE6'>“").append(r.getRidePrefText()).append("”</font>");
+            }
             if (!r.isMe() && !r.isAccepted()) {
                 names.append(" <font color='#E1412D'>수락 대기</font>");
             }

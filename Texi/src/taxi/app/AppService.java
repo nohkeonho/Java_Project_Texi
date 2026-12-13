@@ -25,6 +25,7 @@ import taxi.algorithm.ScoreBasedMatcher.MatchResult;
 import taxi.algorithm.ScoreBasedMatcher.StopType;
 import taxi.algorithm.ScoreBasedMatcher.UserRequest;
 import taxi.algorithm.ScoreBasedMatcher.Waypoint;
+import taxi.dao.FavoritePlaceDAO;
 import taxi.dao.MemberDAO;
 import taxi.map.KakaoMapClient;
 import taxi.map.MapService;
@@ -32,6 +33,7 @@ import taxi.dao.RatingDAO;
 import taxi.dao.RideMatchDAO;
 import taxi.dao.RideRequestDAO;
 import taxi.db.DBConnection;
+import taxi.model.FavoritePlace;
 import taxi.model.MatchMember;
 import taxi.model.Member;
 import taxi.model.PenaltyResult;
@@ -152,6 +154,7 @@ public class AppService {
     private final MemberDAO memberDAO = new MemberDAO();
     private final RideRequestDAO requestDAO = new RideRequestDAO();
     private final RideMatchDAO matchDAO = new RideMatchDAO();
+    private final FavoritePlaceDAO favoriteDAO = new FavoritePlaceDAO();
     private final RatingDAO ratingDAO = new RatingDAO();
     private final RatingService ratingService = new RatingService();
     private final ReportService reportService = new ReportService();
@@ -268,6 +271,54 @@ public class AppService {
     }
 
     // =================================================================
+    // 1-1. 즐겨찾기 장소 (4주차 피드백 : 회원당 최대 5개)
+    // =================================================================
+
+    /** 내 즐겨찾기 목록 (먼저 저장한 순서). 호출 화면의 즐겨찾기 목록용. */
+    public List<FavoritePlace> getFavorites() throws AppException {
+        requireLogin();
+        try {
+            return favoriteDAO.findByMemberId(session.getMemberId());
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    /**
+     * 즐겨찾기 추가. 장소 이름으로 좌표를 찾아서(호출할 때와 같은 방법) 저장한다.
+     * 이미 5개거나 같은 별칭이 있으면 AppException (문구를 그대로 화면에 보여 주면 된다).
+     *
+     * @param alias     별칭 (예: "집")
+     * @param placeName 장소 이름 (예: "선문대학교") - 호출 화면에 입력하는 이름과 같다
+     */
+    public FavoritePlace addFavorite(String alias, String placeName) throws AppException {
+        requireLogin();
+        PlaceDirectory.Place place = findPlace(placeName == null ? "" : placeName.trim(), "장소");
+        FavoritePlace f = new FavoritePlace(session.getMemberId(), alias, place.getName(),
+                place.getLat(), place.getLng());
+        try {
+            favoriteDAO.insert(f);
+            return f;
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new AppException(e.getMessage(), e);
+        }
+    }
+
+    /** 즐겨찾기 삭제 (내 것만 지워진다). */
+    public void deleteFavorite(long favoriteId) throws AppException {
+        requireLogin();
+        try {
+            if (!favoriteDAO.delete(favoriteId, session.getMemberId())) {
+                throw new AppException("이미 삭제되었거나 없는 즐겨찾기입니다.");
+            }
+        } catch (SQLException e) {
+            throw AppException.db(e);
+        }
+    }
+
+    // =================================================================
     // 2. 합승 호출 → 매칭
     // =================================================================
 
@@ -280,6 +331,19 @@ public class AppService {
      * @return 저장된 요청 번호
      */
     public long requestRide(String originName, String destName, int passengers) throws AppException {
+        // 동승인원·탑승 선호를 고르지 않으면 "정원까지, 상관없어요" (4주차 기능 추가 전과 똑같이 동작)
+        return requestRide(originName, destName, passengers, RideRequest.TAXI_SEATS, RideRequest.RidePref.ANY);
+    }
+
+    /**
+     * 동승인원·탑승 선호 유형까지 지정하는 합승 호출. (4주차 피드백)
+     *
+     * @param passengers    내 일행 수 (본인 포함, 1~3)
+     * @param desiredRiders 동승인원 = 나 포함 택시 전체 희망 인원 (2~4, 일행 수보다 커야 함)
+     * @param ridePref      탑승 선호 유형 (매칭 결과 화면에서 동승자에게 보인다)
+     */
+    public long requestRide(String originName, String destName, int passengers,
+                            int desiredRiders, RideRequest.RidePref ridePref) throws AppException {
         requireLogin();
         PlaceDirectory.Place origin = findPlace(originName, "출발지");
         PlaceDirectory.Place dest = findPlace(destName, "도착지");
@@ -297,6 +361,8 @@ public class AppService {
         r.setDestLat(dest.getLat());
         r.setDestLng(dest.getLng());
         r.setPassengerCount(passengers);
+        r.setDesiredRiders(desiredRiders);
+        r.setRidePref(ridePref);
         r.setDepartFrom(now);
         r.setDepartUntil(now.plusMinutes(DEPART_WINDOW_MINUTES));
         r.setEstDistanceM((int) Math.round(soloKm * 1000));
@@ -841,7 +907,8 @@ public class AppService {
                 r.getPassengerCount(),
                 requestTime,
                 rating,
-                false);   // 정지 회원은 findCandidates 가 이미 빼 줬으므로 항상 false
+                false,    // 정지 회원은 findCandidates 가 이미 빼 줬으므로 항상 false
+                r.getDesiredRiders());   // 동승인원 → 알고리즘이 이 인원을 넘는 그룹을 만들지 않는다
     }
 
     /**
@@ -989,7 +1056,7 @@ public class AppService {
                     session.isLoggedIn() && mm.getMemberId() == session.getMemberId(),
                     mm.getResponse() == MatchMember.Response.ACCEPTED,
                     m.getAvgRating(), m.getRatingCount(),
-                    r.getOriginLat(), r.getOriginLng(), r.getPassengerCount()));
+                    r.getOriginLat(), r.getOriginLng(), r.getPassengerCount(), r.getRidePref()));
         }
         return new MatchView(matchId, match.getStatus(), destination,
                 match.getTotalFare() == null ? 0 : match.getTotalFare(),

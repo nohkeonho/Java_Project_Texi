@@ -14,6 +14,7 @@ import taxi.app.ApiJson;
 import taxi.app.AppException;
 import taxi.app.AppService;
 import taxi.app.Session;
+import taxi.model.RideRequest;
 import taxi.model.Member;
 import taxi.model.Report;
 
@@ -275,9 +276,15 @@ public class ApiDispatcher {
                 return "null";
             case "getLoginNotice":
                 return json(app.getLoginNotice());
-            case "requestRide":
+            case "requestRide": {
+                // desiredRiders·ridePref 는 4주차에 추가된 칸. 예전 앱이 보내지 않으면 "정원까지·상관없어요"
+                Integer desired = ApiJson.integerOrNull(args, "desiredRiders");
+                RideRequest.RidePref pref = ApiJson.ridePrefFrom(ApiJson.str(args, "ridePref"));
                 return String.valueOf(app.requestRide(req(args, "origin"), req(args, "destination"),
-                        ApiJson.integer(args, "passengers")));
+                        ApiJson.integer(args, "passengers"),
+                        desired == null ? RideRequest.TAXI_SEATS : desired,
+                        pref == null ? RideRequest.RidePref.ANY : pref));
+            }
             case "cancelRequest":
                 app.cancelRequest();
                 return "null";
@@ -312,6 +319,13 @@ public class ApiDispatcher {
                 return "null";
             case "getMyRating":
                 return ApiJson.toJson(app.getMyRating());
+            case "getFavorites":
+                return ApiJson.toJson(app.getFavorites());
+            case "addFavorite":
+                return ApiJson.toJson(app.addFavorite(req(args, "alias"), req(args, "placeName")));
+            case "deleteFavorite":
+                app.deleteFavorite(ApiJson.lng(args, "favoriteId"));
+                return "null";
             default:
                 throw new BadRequest(404, "없는 기능입니다: " + name);
         }
