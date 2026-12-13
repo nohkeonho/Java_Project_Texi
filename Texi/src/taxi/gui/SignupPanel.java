@@ -9,6 +9,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 
 import taxi.app.AppService;
+import taxi.model.Member;
 
 /**
  * 회원가입 화면.
@@ -27,6 +28,10 @@ public class SignupPanel extends JPanel {
     private JToggleButton maleCheck;
     private JToggleButton femaleCheck;
     private ButtonGroup genderGroup;
+    // [학생/일반] 신분 선택. 호출 화면의 "탑승 선호(동승자 유형)" 조건과 비교되어 매칭을 거른다
+    private JToggleButton studentCheck;
+    private JToggleButton generalCheck;
+    private ButtonGroup identityGroup;
     private JTextArea styleArea;
     private JCheckBox privacyCheckBox;
     private JCheckBox locationCheckBox;
@@ -129,6 +134,40 @@ public class SignupPanel extends JPanel {
         add(genderWrapper);
         add(Box.createVerticalStrut(10));
 
+        // [학생/일반] 신분 선택 (성별과 같은 모양의 토글 버튼 두 개)
+        //   학생 확인 절차는 없다(자기 신고). 이메일 인증을 계획에서 뺐기 때문에 본인이 고른 값을 그대로 쓴다.
+        JPanel identityWrapper = new JPanel();
+        identityWrapper.setLayout(new BoxLayout(identityWrapper, BoxLayout.Y_AXIS));
+        identityWrapper.setOpaque(false);
+        identityWrapper.setMaximumSize(new Dimension(350, 70));
+        identityWrapper.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        JLabel identityLbl = UIComponents.createLabel("신분 (학생 / 일반)", 13, Font.BOLD, TaxiSharePrototype.TEXT_GRAY);
+        identityLbl.setAlignmentX(Component.LEFT_ALIGNMENT);
+        identityWrapper.add(identityLbl);
+        identityWrapper.add(Box.createVerticalStrut(6));
+
+        JPanel identityGrid = new JPanel(new GridLayout(1, 2, 10, 0));
+        identityGrid.setOpaque(false);
+        identityGrid.setMaximumSize(new Dimension(350, 44));
+        identityGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        identityGroup = new ButtonGroup();
+        studentCheck = createChoiceToggleButton(Member.Identity.STUDENT.getLabel());
+        generalCheck = createChoiceToggleButton(Member.Identity.GENERAL.getLabel());
+        identityGroup.add(studentCheck);
+        identityGroup.add(generalCheck);
+        // 둘 중 하나를 누르면 두 버튼의 색을 모두 다시 칠한다 (선택된 쪽만 파란색)
+        studentCheck.addActionListener(e -> paintIdentityButtons());
+        generalCheck.addActionListener(e -> paintIdentityButtons());
+
+        identityGrid.add(studentCheck);
+        identityGrid.add(generalCheck);
+        identityWrapper.add(identityGrid);
+
+        add(identityWrapper);
+        add(Box.createVerticalStrut(10));
+
         // 나의 동승 스타일
         JPanel styleWrapper = new JPanel();
         styleWrapper.setLayout(new BoxLayout(styleWrapper, BoxLayout.Y_AXIS));
@@ -222,6 +261,10 @@ public class SignupPanel extends JPanel {
                 JOptionPane.showMessageDialog(this, "성별을 선택해주세요.", "필수 선택 안내", JOptionPane.WARNING_MESSAGE);
                 return;
             }
+            if (!studentCheck.isSelected() && !generalCheck.isSelected()) {
+                JOptionPane.showMessageDialog(this, "신분(학생/일반)을 선택해주세요.", "필수 선택 안내", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
             if (!privacyCheckBox.isSelected() || !locationCheckBox.isSelected()) {
                 JOptionPane.showMessageDialog(this, "개인정보와 위치정보 수집·이용에 모두 동의해야 가입이 가능합니다.", "필수 동의 안내", JOptionPane.WARNING_MESSAGE);
                 return;
@@ -229,13 +272,14 @@ public class SignupPanel extends JPanel {
 
             // 서버 B 는 성별을 "M" / "F" 로 저장한다
             String gender = maleCheck.isSelected() ? "M" : "F";
+            Member.Identity identity = studentCheck.isSelected() ? Member.Identity.STUDENT : Member.Identity.GENERAL;
             boolean agreedPrivacy = privacyCheckBox.isSelected();
             boolean agreedLocation = locationCheckBox.isSelected();
             // 안내 문구(placeholder)가 그대로 있으면 입력하지 않은 것으로 본다
             String rideStyle = styleArea.getText().equals(STYLE_PLACEHOLDER) ? "" : styleArea.getText();
 
             BackgroundTask.run(this, submitBtn,
-                    () -> app.signUp(newId, newPw, newPwConfirm, nickname, gender, rideStyle, agreedPrivacy, agreedLocation),
+                    () -> app.signUp(newId, newPw, newPwConfirm, nickname, gender, rideStyle, identity, agreedPrivacy, agreedLocation),
                     memberId -> {
                         JOptionPane.showMessageDialog(
                                 this,
@@ -284,6 +328,10 @@ public class SignupPanel extends JPanel {
             femaleCheck.setForeground(TaxiSharePrototype.TEXT_DARK);
             femaleCheck.setBorder(BorderFactory.createLineBorder(TaxiSharePrototype.BORDER_GRAY, 1, true));
         }
+        if (identityGroup != null) {
+            identityGroup.clearSelection();
+            paintIdentityButtons();
+        }
         if (styleArea != null) {
             styleArea.setText(STYLE_PLACEHOLDER);
             styleArea.setForeground(TaxiSharePrototype.TEXT_GRAY);
@@ -306,6 +354,32 @@ public class SignupPanel extends JPanel {
         box.setPreferredSize(new Dimension(350, 40));
         box.setAlignmentX(Component.CENTER_ALIGNMENT);
         return box;
+    }
+
+    /** 아이콘 없는 선택 버튼 (신분 학생/일반). 모양은 성별 버튼과 같게 맞춘다. */
+    private JToggleButton createChoiceToggleButton(String text) {
+        JToggleButton btn = new JToggleButton(text);
+        btn.setFont(new Font("맑은 고딕", Font.PLAIN, 14));
+        btn.setForeground(TaxiSharePrototype.TEXT_DARK);
+        btn.setBackground(TaxiSharePrototype.BG_WHITE);
+        btn.setHorizontalAlignment(SwingConstants.CENTER);
+        btn.setFocusPainted(false);
+        btn.setBorder(BorderFactory.createLineBorder(TaxiSharePrototype.BORDER_GRAY, 1, true));
+        btn.setBorderPainted(true);
+        return btn;
+    }
+
+    /** 신분 버튼 두 개의 색을 선택 상태에 맞게 칠한다. (성별 버튼과 같은 색 규칙) */
+    private void paintIdentityButtons() {
+        for (JToggleButton b : new JToggleButton[] { studentCheck, generalCheck }) {
+            if (b == null) {
+                continue;
+            }
+            boolean on = b.isSelected();
+            b.setBackground(on ? TaxiSharePrototype.HERO_CIRCLE_BG : TaxiSharePrototype.BG_WHITE);
+            b.setForeground(on ? TaxiSharePrototype.PRIMARY_BLUE : TaxiSharePrototype.TEXT_DARK);
+            b.setBorder(BorderFactory.createLineBorder(on ? TaxiSharePrototype.PRIMARY_BLUE : TaxiSharePrototype.BORDER_GRAY, 1, true));
+        }
     }
 
     private JToggleButton createGenderToggleButton(String text, boolean isMale) {

@@ -25,7 +25,7 @@ import taxi.model.RideRequest;
  *   - 탑승 인원: 서버 B 규칙상 한 요청은 1~3명 (합승 상대가 최소 1명은 타야 하므로 4인 버튼은 비활성화)
  *   - 호출 버튼: AppService.requestRide() 로 DB 에 요청을 저장한 뒤 매칭 화면으로 이동한다.
  * [4주차 피드백]
- *   - 동승인원(나 포함 택시 전체 희망 인원)과 탑승 선호 유형을 골라서 호출한다.
+ *   - 동승인원(나 포함 택시 전체 희망 인원)과 탑승 선호(동승자 유형: 상관없음/학생/일반 = 매칭 조건)를 골라서 호출한다.
  *   - 경로 입력창 옆 ★ 버튼 : 즐겨찾기 장소(최대 5개)를 출발지·도착지로 넣거나 추가·삭제한다.
  */
 public class CallTaxiPanel extends JPanel implements ScreenListener {
@@ -53,9 +53,9 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
     private int fareRequestSeq = 0;    // 요금 요청 번호 (늦게 도착한 옛날 결과는 버리기 위해)
     private int lastSharedFare = 0;    // 마지막으로 계산한 "합승 시 예상 금액" (호출할 때 다음 화면에 넘김)
 
-    // [4주차 피드백] 동승인원·탑승 선호 유형
+    // [4주차 피드백] 동승인원·탑승 선호(= 동승자 유형: 상관없음/학생/일반, 매칭 조건)
     private JComboBox<DesiredOption> desiredCombo;
-    private JComboBox<RideRequest.RidePref> prefCombo;
+    private JComboBox<RideRequest.PartnerType> prefCombo;
 
     /** 동승인원 선택지 하나. 콤보박스에는 toString() 글자가 보인다. */
     private static final class DesiredOption {
@@ -252,7 +252,7 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         bottomSheet.add(paxGrid);
         bottomSheet.add(Box.createVerticalStrut(12));
 
-        // [4주차 피드백] 동승인원 + 탑승 선호 유형 (한 줄에 두 개)
+        // [4주차 피드백] 동승인원 + 탑승 선호(동승자 유형) (한 줄에 두 개)
         JPanel optionRow = new JPanel(new GridLayout(2, 2, 8, 4));
         optionRow.setOpaque(false);
         optionRow.setMaximumSize(new Dimension(350, 52));
@@ -269,21 +269,22 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         desiredCombo.setToolTipText("나와 일행을 포함해서 택시에 최대 몇 명이 탈지 고르세요");
         optionRow.add(desiredCombo);
 
-        prefCombo = new JComboBox<>(RideRequest.RidePref.values());
+        prefCombo = new JComboBox<>(RideRequest.PartnerType.values());
         prefCombo.setFont(new Font("맑은 고딕", Font.PLAIN, 12));
-        // enum 이름(QUIET) 대신 한글 문구("조용히 가고 싶어요")가 보이게 그리는 방법을 바꾼다
+        // enum 이름(STUDENT) 대신 한글 문구("학생")가 보이게 그리는 방법을 바꾼다
         prefCombo.setRenderer(new DefaultListCellRenderer() {
             @Override
             public Component getListCellRendererComponent(JList<?> list, Object value, int index,
                                                           boolean isSelected, boolean cellHasFocus) {
                 super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus);
-                if (value instanceof RideRequest.RidePref) {
-                    setText(((RideRequest.RidePref) value).getLabel());
+                if (value instanceof RideRequest.PartnerType) {
+                    setText(((RideRequest.PartnerType) value).getLabel());
                 }
                 return this;
             }
         });
-        prefCombo.setToolTipText("매칭된 동승자에게 보여요");
+        // 매칭 조건이라서, "학생" 을 고르면 학생 신분의 동승자와만 매칭된다 (상대가 고른 조건에도 내가 맞아야 함)
+        prefCombo.setToolTipText("이 신분의 동승자와만 매칭돼요 (상관없음 = 누구나)");
         optionRow.add(prefCombo);
 
         bottomSheet.add(optionRow);
@@ -366,7 +367,7 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
 
             int pax = selectedPax;
             int desired = ((DesiredOption) desiredCombo.getSelectedItem()).riders;
-            RideRequest.RidePref pref = (RideRequest.RidePref) prefCombo.getSelectedItem();
+            RideRequest.PartnerType pref = (RideRequest.PartnerType) prefCombo.getSelectedItem();
             // 내 일행만으로 동승인원이 꽉 차면 합승 상대가 탈 자리가 없다 (서버도 막지만, 미리 알려 주면 덜 헷갈린다)
             if (desired <= pax) {
                 JOptionPane.showMessageDialog(this,
@@ -555,7 +556,7 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
         if (originalPriceLabel != null) originalPriceLabel.setText(" ");
         if (saveInfoLabel != null) saveInfoLabel.setText("탑승 인원을 선택해주세요");
         if (desiredCombo != null) desiredCombo.setSelectedIndex(0);
-        if (prefCombo != null) prefCombo.setSelectedItem(RideRequest.RidePref.ANY);
+        if (prefCombo != null) prefCombo.setSelectedItem(RideRequest.PartnerType.ANY);
     }
 
     // =================================================================

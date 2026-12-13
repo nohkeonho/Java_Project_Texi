@@ -115,6 +115,7 @@ public final class ApiJson {
                 .put("nickname", m.getNickname())
                 .put("gender", m.getGender())
                 .put("memberType", m.getMemberType() == null ? null : m.getMemberType().name())
+                .put("identity", m.getIdentity() == null ? null : m.getIdentity().name())
                 .put("rideStyle", m.getRideStyle())
                 .put("locationAgreedAt", m.getLocationAgreedAt())
                 .put("virtual", m.isVirtual())
@@ -164,7 +165,7 @@ public final class ApiJson {
                 .put("originLat", r.getOriginLat())
                 .put("originLng", r.getOriginLng())
                 .put("passengerCount", r.getPassengerCount())
-                .put("ridePref", r.getRidePref().name())
+                .put("identity", r.getIdentity().name())
                 .toString();
     }
 
@@ -219,6 +220,8 @@ public final class ApiJson {
         m.setGender(str(o, "gender"));
         String type = str(o, "memberType");
         m.setMemberType(type == null ? Member.Type.USER : Member.Type.valueOf(type));   // 예전 서버면 칸이 없음 → 일반
+        Member.Identity identity = identityFrom(str(o, "identity"));
+        m.setIdentity(identity == null ? Member.Identity.GENERAL : identity);   // 예전 서버면 칸이 없음 → 일반
         m.setRideStyle(str(o, "rideStyle"));
         m.setLocationAgreedAt(time(o, "locationAgreedAt"));
         m.setVirtual(bool(o, "virtual"));
@@ -270,18 +273,30 @@ public final class ApiJson {
             list.add(new MatchView.Rider(lng(r, "memberId"), str(r, "nickname"), str(r, "originName"),
                     integer(r, "pickupOrder"), integer(r, "fareShare"), bool(r, "me"), bool(r, "accepted"),
                     dbl(r, "avgRating"), integer(r, "ratingCount"), dbl(r, "originLat"), dbl(r, "originLng"),
-                    integer(r, "passengerCount"), ridePrefFrom(str(r, "ridePref"))));
+                    integer(r, "passengerCount"), identityFrom(str(r, "identity"))));
         }
         return list;
     }
 
-    /** 글자 → 탑승 선호 enum. 없거나 모르는 값이면 null (Rider 가 "상관없어요" 로 바꿔 준다) */
-    public static RideRequest.RidePref ridePrefFrom(String s) {
+    /** 글자 → 동승자 유형 enum. 없거나 모르는 값이면 null (서버가 "상관없음" 으로 처리) */
+    public static RideRequest.PartnerType partnerTypeFrom(String s) {
         if (s == null) {
             return null;
         }
         try {
-            return RideRequest.RidePref.valueOf(s);
+            return RideRequest.PartnerType.valueOf(s);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /** 글자 → 신분 enum. 없거나 모르는 값이면 null (받는 쪽에서 기본값 "일반" 으로 처리) */
+    public static Member.Identity identityFrom(String s) {
+        if (s == null) {
+            return null;
+        }
+        try {
+            return Member.Identity.valueOf(s);
         } catch (IllegalArgumentException e) {
             return null;
         }

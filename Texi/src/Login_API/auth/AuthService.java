@@ -96,6 +96,18 @@ public class AuthService {
      */
     public long signUp(String email, String password, String passwordConfirm,
                        String nickname, String gender) throws AuthException {
+        // 신분을 받지 않는 예전 방식 → "일반" 으로 가입 (기존 테스트·코드가 그대로 동작하도록 남겨 둔다)
+        return signUp(email, password, passwordConfirm, nickname, gender, Member.Identity.GENERAL);
+    }
+
+    /**
+     * 신분(학생/일반)까지 받는 회원가입.
+     *
+     * @param identity 학생(STUDENT) 또는 일반(GENERAL). 매칭할 때 상대의 "동승자 유형" 조건과 비교된다.
+     *                 학생 확인 절차는 없다(자기 신고 방식). 이메일 인증을 계획에서 뺐기 때문.
+     */
+    public long signUp(String email, String password, String passwordConfirm,
+                       String nickname, String gender, Member.Identity identity) throws AuthException {
         // (1) 입력값 정리 + 형식 검사 : DB 에 가기 전에 걸러서 불필요한 쿼리를 줄인다.
         String normalizedEmail = normalizeEmail(email);
         String trimmedNickname = trim(nickname);
@@ -108,6 +120,9 @@ public class AuthService {
         validateNickname(trimmedNickname);
         if (!"M".equals(gender) && !"F".equals(gender)) {
             throw new AuthException("성별을 선택해주세요.");
+        }
+        if (identity == null) {
+            throw new AuthException("신분(학생/일반)을 선택해주세요.");
         }
 
         try {
@@ -125,6 +140,7 @@ public class AuthService {
             m.setPasswordHash(PasswordHasher.encode(password)); // 원문 대신 해시 저장
             m.setNickname(trimmedNickname);
             m.setGender(gender);
+            m.setIdentity(identity);                            // 신분 (학생/일반)
             m.setVirtual(false);                                // 실제 사용자
             return memberDAO.insert(m);
 

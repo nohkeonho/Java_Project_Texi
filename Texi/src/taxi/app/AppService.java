@@ -226,9 +226,21 @@ public class AppService {
         return signUp(email, password, passwordConfirm, nickname, gender, null, privacyAgreed, locationAgreed);
     }
 
-    /** 동승 스타일까지 함께 저장하는 회원가입. rideStyle 은 비워도 된다. */
+    /** 동승 스타일까지 함께 저장하는 회원가입. rideStyle 은 비워도 된다. 신분은 "일반" 으로 가입된다. */
     public long signUp(String email, String password, String passwordConfirm, String nickname, String gender,
                        String rideStyle, boolean privacyAgreed, boolean locationAgreed) throws AppException {
+        return signUp(email, password, passwordConfirm, nickname, gender, rideStyle, Member.Identity.GENERAL,
+                privacyAgreed, locationAgreed);
+    }
+
+    /**
+     * 신분(학생/일반)까지 받는 회원가입. 회원가입 화면은 이 메서드를 쓴다.
+     *
+     * @param identity 학생(STUDENT) / 일반(GENERAL). 매칭에서 상대의 "동승자 유형" 조건과 비교된다.
+     */
+    public long signUp(String email, String password, String passwordConfirm, String nickname, String gender,
+                       String rideStyle, Member.Identity identity, boolean privacyAgreed, boolean locationAgreed)
+            throws AppException {
         // 1) 필수 동의 확인 (계획서: 미동의 시 가입 차단)
         ConsentCheckResult consent = ConsentCheckResult.check(privacyAgreed, locationAgreed);
         if (!consent.isOk()) {
@@ -238,7 +250,7 @@ public class AppService {
             // 가입 전에 스타일 길이부터 검사 → 가입은 됐는데 스타일만 실패하는 상황을 막는다
             String style = AuthService.normalizeRideStyle(rideStyle);
             // 2) 회원가입 (입력 검사·중복 검사·비밀번호 해시는 AuthService 가 한다)
-            long memberId = authService.signUp(email, password, passwordConfirm, nickname, gender);
+            long memberId = authService.signUp(email, password, passwordConfirm, nickname, gender, identity);
             // 3) 동의 시각 저장
             ConsentService.afterSignup(memberId, privacyAgreed, locationAgreed);
             // 4) 동승 스타일 저장 (입력했을 때만)
@@ -331,19 +343,19 @@ public class AppService {
      * @return 저장된 요청 번호
      */
     public long requestRide(String originName, String destName, int passengers) throws AppException {
-        // 동승인원·탑승 선호를 고르지 않으면 "정원까지, 상관없어요" (4주차 기능 추가 전과 똑같이 동작)
-        return requestRide(originName, destName, passengers, RideRequest.TAXI_SEATS, RideRequest.RidePref.ANY);
+        // 동승인원·동승자 유형을 고르지 않으면 "정원까지, 상관없음" (4주차 기능 추가 전과 똑같이 동작)
+        return requestRide(originName, destName, passengers, RideRequest.TAXI_SEATS, RideRequest.PartnerType.ANY);
     }
 
     /**
-     * 동승인원·탑승 선호 유형까지 지정하는 합승 호출. (4주차 피드백)
+     * 동승인원·동승자 유형까지 지정하는 합승 호출. (4주차 피드백)
      *
      * @param passengers    내 일행 수 (본인 포함, 1~3)
      * @param desiredRiders 동승인원 = 나 포함 택시 전체 희망 인원 (2~4, 일행 수보다 커야 함)
-     * @param ridePref      탑승 선호 유형 (매칭 결과 화면에서 동승자에게 보인다)
+     * @param partnerType   동승자 유형 (상관없음/학생/일반) = 매칭 조건. 상대의 신분이 이 조건에 맞아야 매칭된다
      */
     public long requestRide(String originName, String destName, int passengers,
-                            int desiredRiders, RideRequest.RidePref ridePref) throws AppException {
+                            int desiredRiders, RideRequest.PartnerType partnerType) throws AppException {
         requireLogin();
         PlaceDirectory.Place origin = findPlace(originName, "출발지");
         PlaceDirectory.Place dest = findPlace(destName, "도착지");
@@ -362,7 +374,7 @@ public class AppService {
         r.setDestLng(dest.getLng());
         r.setPassengerCount(passengers);
         r.setDesiredRiders(desiredRiders);
-        r.setRidePref(ridePref);
+        r.setPartnerType(partnerType);
         r.setDepartFrom(now);
         r.setDepartUntil(now.plusMinutes(DEPART_WINDOW_MINUTES));
         r.setEstDistanceM((int) Math.round(soloKm * 1000));
@@ -893,7 +905,8 @@ public class AppService {
      * @param requestTimeOverride null 이면 요청을 만든 시각을 쓰고, 값이 있으면 그 시각으로 넣는다.
      *                            (내 요청을 그룹의 기준으로 만들 때 사용)
      */
-    private UserRequest toUserRequest(RideRequest r, Map<Long, RatingSummary> ratings, Long requestTimeOverride) {
+    private UserRequest toUserRequest(RideRequest r, Map<Long, RatingSummary> ratings, Long requestTimeOverride)
+            throws SQLException {
         RatingSummary s = ratings.get(r.getMemberId());
         // 평균 평점 대신 "보정 평점" 을 넘긴다: 평점 1개짜리 5점보다 50개짜리 4.8점을 더 믿기 위해
         double rating = (s == null) ? ScoreBasedMatcher.DEFAULT_NEW_USER_RATING : s.getAdjustedRating();
@@ -908,7 +921,18 @@ public class AppService {
                 requestTime,
                 rating,
                 false,    // 정지 회원은 findCandidates 가 이미 빼 줬으므로 항상 false
-                r.getDesiredRiders());   // 동승인원 → 알고리즘이 이 인원을 넘는 그룹을 만들지 않는다
+                r.getDesiredRiders(),    // 동승인원 → 알고리즘이 이 인원을 넘는 그룹을 만들지 않는다
+                // 학생/일반 조건: 후보 SQL 은 "나 ↔ 후보" 만 비교하므로, 후보끼리도 맞는지는 알고리즘이 그룹을 만들며 확인한다
+                toAlgorithmType(memberDAO.findById(r.getMemberId())),
+                ScoreBasedMatcher.PartnerType.valueOf(r.getPartnerType().name()));   // 이름이 같아서 바로 바꿀 수 있다
+    }
+
+    /** 회원 신분(DB 모델) → 알고리즘의 신분 enum. 회원을 못 찾으면 기본값(일반) */
+    private static ScoreBasedMatcher.MemberType toAlgorithmType(Member m) {
+        if (m == null || m.getIdentity() == null) {
+            return ScoreBasedMatcher.MemberType.GENERAL;
+        }
+        return ScoreBasedMatcher.MemberType.valueOf(m.getIdentity().name());
     }
 
     /**
@@ -1056,7 +1080,7 @@ public class AppService {
                     session.isLoggedIn() && mm.getMemberId() == session.getMemberId(),
                     mm.getResponse() == MatchMember.Response.ACCEPTED,
                     m.getAvgRating(), m.getRatingCount(),
-                    r.getOriginLat(), r.getOriginLng(), r.getPassengerCount(), r.getRidePref()));
+                    r.getOriginLat(), r.getOriginLng(), r.getPassengerCount(), m.getIdentity()));
         }
         return new MatchView(matchId, match.getStatus(), destination,
                 match.getTotalFare() == null ? 0 : match.getTotalFare(),

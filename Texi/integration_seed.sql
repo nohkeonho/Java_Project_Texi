@@ -6,11 +6,14 @@
 --    테스트 중에 데이터가 바뀌었으면(신고 → 정지 등) 이 파일을 다시 실행하면 처음 상태로 돌아간다.
 --
 -- 포함 내용 : schema.sql + consent_migration.sql + ride_migration.sql + gender_migration.sql 의 테이블 구조
---            + 동승 스타일(ride_style) 컬럼 + week4_migration.sql(회원 유형·동승인원·탑승 선호·즐겨찾기)
+--            + 동승 스타일(ride_style) 컬럼 + week4_migration.sql(회원 유형·동승인원·즐겨찾기)
+--            + identity_migration.sql(신분 학생/일반 · 동승자 유형 = 매칭 조건)
 --            + 시연용 고정 데이터
 --            (schema.sql 을 바꾸면 이 파일의 CREATE TABLE 부분도 같이 바꿔 줄 것)
 --
 -- 동성 합승만 허용 : 모든 매칭은 같은 성별끼리만 들어 있다. (요청에 동성/혼성 선택 칸 없음)
+-- 학생/일반 : 회원마다 신분(identity)이 있고, 요청의 동승자 유형(partner_type)으로 서로의 신분 조건을 거른다.
+--            시드 요청은 대부분 ANY(상관없음)라서 기존 시나리오는 그대로 동작한다.
 --
 -- 시간 값은 모두 "실행한 시각(NOW()) 기준"이라, 테스트·시연 직전에 실행하는 것을 권장한다.
 -- (대기 중 요청은 실행 후 약 6시간 동안 유효)
@@ -18,7 +21,7 @@
 -- ---------------------------------------------------------------------
 -- [테스트 회원]  비밀번호는 모두 test1234
 -- ---------------------------------------------------------------------
---  번호  이름        아이디(이메일)          성별  역할
+--  번호  이름        아이디(이메일)          성별  역할   (신분: 학생 = 01·03·05·06·07·09, 일반 = 02·04·08·10)
 --   1   회원01      user01@sunmoon.test     M    일반 회원. 지금 "탑승 중"인 합승이 있음 (완료 → 결제 → 평점 테스트)
 --   2   회원02      user02@sunmoon.test      M    신고 3명 누적 → 이용정지 (로그인 차단 확인)
 --   3   회원03  user03@sunmoon.test     F    평점 좋은 일반 회원. 여성 쪽 매칭 점수 비교 테스트의 "호출하는 사람"
@@ -81,6 +84,7 @@ CREATE TABLE member (
     nickname            VARCHAR(30)     NOT NULL,
     gender              ENUM('M','F')   NOT NULL,                -- 동성 합승 매칭에 사용
     member_type         ENUM('USER','ADMIN') NOT NULL DEFAULT 'USER', -- 회원 유형 (week4_migration)
+    identity            ENUM('STUDENT','GENERAL') NOT NULL DEFAULT 'GENERAL', -- 신분 학생/일반 (identity_migration)
     privacy_agreed_at   DATETIME        NULL,                    -- 개인정보 동의 시각 (consent_migration)
     location_agreed_at  DATETIME        NULL,                    -- 위치정보 동의 시각
     ride_style          VARCHAR(100)    NULL,                    -- 나의 동승 스타일 (회원가입 화면의 입력칸)
@@ -105,7 +109,7 @@ CREATE TABLE ride_request (
     dest_lng         DECIMAL(9,6)  NOT NULL,
     passenger_count  TINYINT       NOT NULL DEFAULT 1,           -- ride_migration
     desired_riders   TINYINT       NOT NULL DEFAULT 4,           -- 동승인원 (week4_migration)
-    ride_pref        ENUM('ANY','QUIET','TALK') NOT NULL DEFAULT 'ANY', -- 탑승 선호 유형 (week4_migration)
+    partner_type     ENUM('ANY','STUDENT','GENERAL') NOT NULL DEFAULT 'ANY', -- 동승자 유형 = 매칭 조건 (identity_migration)
     depart_from      DATETIME      NOT NULL,
     depart_until     DATETIME      NOT NULL,
     max_detour_m     INT           NOT NULL DEFAULT 2000,
@@ -223,19 +227,19 @@ CREATE TABLE favorite_place (                                   -- week4_migrati
 SET @pw = 'pbkdf2$65536$U0VFRFRFU1RTRUVEVEVTXw==$4cdwNoLoLeTKy0wOYmAzEjr2T0cQaTqPYpMGnmxGDKY=';
 SET @joined = NOW() - INTERVAL 14 DAY;   -- 가입·동의 시각 (2주 전)
 
-INSERT INTO member (member_id, email, password_hash, nickname, gender,
+INSERT INTO member (member_id, email, password_hash, nickname, gender, identity,
                     privacy_agreed_at, location_agreed_at, ride_style, is_virtual, status, created_at) VALUES
-    (1,  'user01@sunmoon.test',   @pw, '회원01',     'M', @joined, @joined, '스몰톡 해도 괜찮아요',        1, 'ACTIVE',    @joined),
-    (2,  'user02@sunmoon.test',    @pw, '회원02',     'M', @joined, @joined, '음악 들으면서 갈게요',        1, 'SUSPENDED', @joined),
-    (3,  'user03@sunmoon.test',   @pw, '회원03', 'F', @joined, @joined, '조용히 갈래요',               1, 'ACTIVE',    @joined),
-    (4,  'user04@sunmoon.test', @pw, '회원04',     'F', @joined, @joined, '통화는 짧게 할게요',          1, 'ACTIVE',    @joined),
-    (5,  'user05@sunmoon.test',  @pw, '회원05',     'F', @joined, @joined, '창문 열고 가고 싶어요',       1, 'ACTIVE',    @joined),
-    (6,  'user06@sunmoon.test',    @pw, '회원06',     'F', @joined, @joined, '조용히 갈래요, 시간 약속 잘 지켜요', 1, 'ACTIVE', @joined),
-    (7,  'user07@sunmoon.test',   @pw, '회원07',     'M', @joined, @joined, '길 안내 도와드릴게요',        1, 'ACTIVE',    @joined),
-    (8,  'user08@sunmoon.test',    @pw, '회원08',     'M', @joined, @joined, '통화를 자주 해요',            1, 'ACTIVE',    @joined),
+    (1,  'user01@sunmoon.test',   @pw, '회원01',     'M', 'STUDENT', @joined, @joined, '스몰톡 해도 괜찮아요',        1, 'ACTIVE',    @joined),
+    (2,  'user02@sunmoon.test',    @pw, '회원02',     'M', 'GENERAL', @joined, @joined, '음악 들으면서 갈게요',        1, 'SUSPENDED', @joined),
+    (3,  'user03@sunmoon.test',   @pw, '회원03', 'F', 'STUDENT', @joined, @joined, '조용히 갈래요',               1, 'ACTIVE',    @joined),
+    (4,  'user04@sunmoon.test', @pw, '회원04',     'F', 'GENERAL', @joined, @joined, '통화는 짧게 할게요',          1, 'ACTIVE',    @joined),
+    (5,  'user05@sunmoon.test',  @pw, '회원05',     'F', 'STUDENT', @joined, @joined, '창문 열고 가고 싶어요',       1, 'ACTIVE',    @joined),
+    (6,  'user06@sunmoon.test',    @pw, '회원06',     'F', 'STUDENT', @joined, @joined, '조용히 갈래요, 시간 약속 잘 지켜요', 1, 'ACTIVE', @joined),
+    (7,  'user07@sunmoon.test',   @pw, '회원07',     'M', 'STUDENT', @joined, @joined, '길 안내 도와드릴게요',        1, 'ACTIVE',    @joined),
+    (8,  'user08@sunmoon.test',    @pw, '회원08',     'M', 'GENERAL', @joined, @joined, '통화를 자주 해요',            1, 'ACTIVE',    @joined),
     -- 회원09 : 어제 가입한 신규 회원 (합승 기록 없음)
-    (9,  'user09@sunmoon.test',  @pw, '회원09',     'F', NOW() - INTERVAL 1 DAY, NOW() - INTERVAL 1 DAY, '처음이라 잘 부탁드려요', 1, 'ACTIVE', NOW() - INTERVAL 1 DAY),
-    (10, 'user10@sunmoon.test',   @pw, '회원10',     'M', @joined, @joined, '조용히 갈래요',               1, 'WITHDRAWN', @joined);
+    (9,  'user09@sunmoon.test',  @pw, '회원09',     'F', 'STUDENT', NOW() - INTERVAL 1 DAY, NOW() - INTERVAL 1 DAY, '처음이라 잘 부탁드려요', 1, 'ACTIVE', NOW() - INTERVAL 1 DAY),
+    (10, 'user10@sunmoon.test',   @pw, '회원10',     'M', 'GENERAL', @joined, @joined, '조용히 갈래요',               1, 'WITHDRAWN', @joined);
 
 
 -- =====================================================================
@@ -287,12 +291,12 @@ INSERT INTO ride_request (request_id, member_id, origin_name, origin_lat, origin
     -- 대기중 : 회원04 (신고로 정지되면 자동 취소되는지 확인용. 4시간 뒤 출발이라 A 테스트 후보에는 안 나온다)
     (25, 4,  '선문대 기숙사 앞',   36.800500, 127.077000, '천안아산역 앞',        36.794600, 127.104600, 1, NOW() + INTERVAL 4 HOUR, NOW() + INTERVAL 6 HOUR, 2000, 3400, 5800, 'WAITING', NOW());
 
--- [4주차] 탑승 선호 유형 시연용 : 위 INSERT 에는 ride_pref 칸이 없어서 모든 요청이 기본값 ANY("상관없어요")다.
---         시연(회원03 호출 → 여성 매칭)에서 세 가지 선호가 모두 보이도록 대기 요청 두 건만 값을 바꾼다.
---         INSERT 의 칸 목록을 고치지 않고 UPDATE 로 따로 쓰는 이유: 25줄을 모두 고치지 않아도 되고, 바뀐 부분이 한눈에 보인다.
-UPDATE ride_request SET ride_pref = 'QUIET' WHERE request_id = 20;  -- 회원06 (F) : 조용히 가고 싶어요
-UPDATE ride_request SET ride_pref = 'TALK'  WHERE request_id = 21;  -- 회원05 (F) : 대화해도 좋아요
--- 회원09(22번)는 ANY 그대로 → "상관없어요" 로 표시된다
+-- [학생/일반] 동승자 유형 시연용 : 위 INSERT 에는 partner_type 칸이 없어서 모든 요청이 기본값 ANY(상관없음)다.
+--   회원06(20번)만 "학생하고만" 으로 바꿔서 매칭 조건이 거르는 것을 확인할 수 있게 한다.
+--   · 회원03(학생)이 호출 → 06·05·09 모두 학생이라 그대로 4명 매칭 (시연 흐름 그대로)
+--   · 일반 신분 여성이 호출 → 회원06 은 "학생만" 이라 후보에서 빠진다
+--   INSERT 의 칸 목록을 고치지 않고 UPDATE 로 따로 쓰는 이유: 25줄을 모두 고치지 않아도 되고, 바뀐 부분이 한눈에 보인다.
+UPDATE ride_request SET partner_type = 'STUDENT' WHERE request_id = 20;  -- 회원06 (F, 학생) : 학생하고만
 
 
 -- =====================================================================

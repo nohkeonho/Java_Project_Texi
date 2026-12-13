@@ -4,6 +4,7 @@
 JAVA응용프로젝트(PBL) 결과물이며, **Swing 화면 · 서버 A 역할 · 서버 B(DB) · 매칭 알고리즘**을 이 `Texi` 프로젝트 하나에 통합했습니다.
 
 - 같은 목적지, **같은 성별끼리만** 합승 (정원 4명)
+- **학생/일반 조건**: 회원가입 때 신분(학생/일반)을 고르고, 호출할 때 "탑승 선호"(상관없음/학생/일반)를 고르면 **서로의 조건을 모두 만족하는 사람끼리만** 매칭
 - 점수 기반 매칭: 경로 겹침 40 + 우회 30 + 대기 20 + 평점 10
 - 카카오 지도 API(선택): 장소 검색, 지도 이미지, 실제 도로 거리, 지도 위 경로 선
 - 신고 누적(서로 다른 3명) 시 이용 정지, 베이지안 평균 평점
@@ -87,8 +88,8 @@ source C:/Users/사용자이름/git/Java_Project_Texi/Texi/integration_seed.sql
 <summary>시드 없이 빈 DB 로 시작하려면 (팀원 개발용)</summary>
 
 `schema.sql` 실행 후 마이그레이션을 이 순서로 실행합니다.
-`consent_migration.sql` → `ride_migration.sql` → `gender_migration.sql` → `ride_style_migration.sql` → `week4_migration.sql`
-(`ride_style_migration.sql` 은 여러 번 실행해도 괜찮습니다. `week4_migration.sql` 은 **한 번만** 실행하고, `integration_seed.sql` 을 넣었다면 실행하지 않습니다)
+`consent_migration.sql` → `ride_migration.sql` → `gender_migration.sql` → `ride_style_migration.sql` → `week4_migration.sql` → `identity_migration.sql`
+(`ride_style_migration.sql` 은 여러 번 실행해도 괜찮습니다. `week4_migration.sql`·`identity_migration.sql` 은 **한 번만** 실행하고, `integration_seed.sql` 을 넣었다면 실행하지 않습니다)
 </details>
 
 ### 2-4. 설정 파일 만들기
@@ -166,7 +167,8 @@ source C:/Users/사용자이름/git/Java_Project_Texi/Texi/integration_seed.sql
 | 기능 | 화면에서 쓰는 법 |
 |---|---|
 | 동승인원 | 호출 화면의 "동승인원" 에서 `상관없음(최대 4인)` / `2인 매칭` / `3인 매칭`. 나와 일행을 포함해 택시에 탈 최대 인원이며, 매칭(알고리즘·DB 저장)이 이 인원을 넘지 않습니다 |
-| 탑승 선호 | 호출 화면의 "탑승 선호" 에서 `상관없어요` / `조용히 가고 싶어요` / `대화해도 좋아요`. 매칭 결과 화면의 동승자 이름 아래에 파란 글씨로 보입니다 (매칭 조건은 아님) |
+| 신분 | 회원가입 화면에서 `학생` / `일반` 중 하나를 고릅니다 (필수). 학생 확인 절차는 없습니다(자기 신고) |
+| 탑승 선호 (동승자 유형) | 호출 화면의 "탑승 선호" 에서 `상관없음` / `학생` / `일반`. **매칭 조건**이라 서로의 조건을 모두 만족해야 매칭됩니다. 예) 내가 `학생` 을 고르면 학생과만, 상대가 `일반` 을 골랐다면 내가 일반이어야 함. 매칭 결과 화면에서 동승자 이름 옆에 **[학생]**(파랑) / **[일반]**(초록) 배지로 보입니다 |
 | 즐겨찾기 | 호출 화면 경로 입력칸 옆 **★** → 장소를 출발지·도착지로 넣기, 현재 출발지·도착지 추가, 삭제. **회원당 최대 5개**, 같은 별칭은 한 번만 |
 | 비밀번호 | 회원가입·비밀번호 변경 모두 영문+숫자 **8~16자** |
 | 회원 유형 | `USER`(일반) / `ADMIN`(관리자). 가입하면 항상 일반. 관리자는 `UPDATE member SET member_type = 'ADMIN' WHERE member_id = 번호;` 로만 지정 |
@@ -182,11 +184,13 @@ source C:/Users/사용자이름/git/Java_Project_Texi/Texi/integration_seed.sql
 
 비밀번호는 모두 **`test1234`** 입니다. 시드의 회원은 모두 가상 회원이라 매칭 제안을 자동으로 수락합니다.
 
+신분: **학생** = 회원01·03·05·06·07·09, **일반** = 회원02·04·08·10. 대기 요청 중 회원06(20번)만 탑승 선호가 `학생` 이고 나머지는 `상관없음` 입니다.
+
 | 이름 | 아이디 | 성별 | 확인할 수 있는 것 |
 |---|---|---|---|
 | 회원03 | user03@sunmoon.test | F | **시연 계정.** 호출 → 여성 4명 매칭 (회원06 > 회원09 > 회원05 순 점수) |
 | 회원01 | user01@sunmoon.test | M | 남성끼리만 매칭, 2인 호출 |
-| 회원06 | user06@sunmoon.test | F | 평점 높음 (4.8) |
+| 회원06 | user06@sunmoon.test | F | 평점 높음 (4.8). 탑승 선호 `학생` → 일반 신분 여성이 호출하면 후보에서 빠짐 |
 | 회원05 | user05@sunmoon.test | F | 평점 낮음 (1.6) |
 | 회원09 | user09@sunmoon.test | F | 신규 회원 |
 | 회원07 / 회원08 | user07 / user08@sunmoon.test | M | 평점 높음 / 낮음 |
@@ -205,8 +209,8 @@ source C:/Users/사용자이름/git/Java_Project_Texi/Texi/integration_seed.sql
 
 | 테스트 | 위치 | 확인하는 것 | DB |
 |---|---|---|---|
-| `Week4FeatureTest` | taxi | 4주차 피드백: 회원 유형, 동승인원·탑승 선호(DB·알고리즘), 즐겨찾기 5개 제한 (29개) | 필요 |
-| `Week4RemoteTest` | taxi.server | 4주차 피드백을 **서버 모드(HTTP)** 로: 비밀번호 길이, 회원 유형, 즐겨찾기, 동승인원·탑승 선호 표출 (15개) | 필요 |
+| `Week4FeatureTest` | taxi | 4주차 피드백: 회원 유형, 동승인원·동승자 유형, 학생/일반 매칭 조건(후보 검색·매칭 저장·알고리즘), 즐겨찾기 5개 제한 (41개) | 필요 |
+| `Week4RemoteTest` | taxi.server | 4주차 피드백을 **서버 모드(HTTP)** 로: 비밀번호 길이, 회원 유형·신분, 즐겨찾기, 동승인원, "학생만" 조건과 신분 표출 (17개) | 필요 |
 | `PasswordBoundaryTest` | Login_API | 비밀번호 7·8·16·17자 경계값 + 문자 규칙 (14개) | 불필요 |
 | `AppServiceTest` | taxi.app | 호출→매칭→탑승→결제→평점·신고, 회원가입, 프로필, 만료·재호출·거절, 일행 인원 (63개) | 필요 |
 | `RemoteFlowTest` | taxi.server | **서버 모드** 전체 흐름(두 명) + 보안(토큰 없음·가짜 토큰·로그아웃한 토큰·남의 번호·큰 요청 거절·로그인 5회 실패 잠금) (54개). 인자 없이 실행하면 서버를 스스로 켜고, 인자로 `http://localhost:8081` 을 주면 켜 둔 서버 A 로 시험 | 필요 |
@@ -275,7 +279,7 @@ source C:/경로/Java_Project_Texi/Texi/anonymize.sql
 ```
 - 원본 `taxi_share` 는 **건드리지 않고**, 비식별 사본 DB `taxi_share_anon` 을 새로 만듭니다. (다시 실행하면 새로 덮어씀)
 - 이메일·닉네임·비밀번호·동승 스타일·신고 내용(자유 입력) 제거, 좌표는 약 100m 단위로 뭉갬, 시각은 테스트 시작 기준 경과 시간으로 바꿈
-- 회원 유형·동승인원·탑승 선호는 그대로 남기고, 즐겨찾기는 장소가 드러나므로 **회원별 개수만** 남깁니다.
+- 회원 유형·신분·동승인원·동승자 유형은 그대로 남기고, 즐겨찾기는 장소가 드러나므로 **회원별 개수만** 남깁니다.
 - 실행 후 맨 아래 확인 쿼리 결과가 모두 0 이어야 합니다.
 - 분석이 끝나면 원본 DB 의 실제 사용자 데이터는 지우거나 `integration_seed.sql` 로 초기화하세요.
 

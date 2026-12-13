@@ -222,7 +222,7 @@ public class ApiDispatcher {
                 AppService temp = AppService.newServerSession();   // 가입은 로그인 상태가 필요 없다
                 long id = temp.signUp(req(args, "email"), req(args, "password"), req(args, "passwordConfirm"),
                         req(args, "nickname"), req(args, "gender"), ApiJson.str(args, "rideStyle"),
-                        ApiJson.bool(args, "privacyAgreed"), ApiJson.bool(args, "locationAgreed"));
+                        identityOrGeneral(args), ApiJson.bool(args, "privacyAgreed"), ApiJson.bool(args, "locationAgreed"));
                 return ok(String.valueOf(id), null);
             }
             case "login": {
@@ -277,13 +277,13 @@ public class ApiDispatcher {
             case "getLoginNotice":
                 return json(app.getLoginNotice());
             case "requestRide": {
-                // desiredRiders·ridePref 는 4주차에 추가된 칸. 예전 앱이 보내지 않으면 "정원까지·상관없어요"
+                // desiredRiders·partnerType 은 4주차에 추가된 칸. 예전 앱이 보내지 않으면 "정원까지·상관없음"
                 Integer desired = ApiJson.integerOrNull(args, "desiredRiders");
-                RideRequest.RidePref pref = ApiJson.ridePrefFrom(ApiJson.str(args, "ridePref"));
+                RideRequest.PartnerType pref = ApiJson.partnerTypeFrom(ApiJson.str(args, "partnerType"));
                 return String.valueOf(app.requestRide(req(args, "origin"), req(args, "destination"),
                         ApiJson.integer(args, "passengers"),
                         desired == null ? RideRequest.TAXI_SEATS : desired,
-                        pref == null ? RideRequest.RidePref.ANY : pref));
+                        pref == null ? RideRequest.PartnerType.ANY : pref));
             }
             case "cancelRequest":
                 app.cancelRequest();
@@ -410,6 +410,22 @@ public class ApiDispatcher {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /**
+     * 회원가입의 신분 값. 칸이 없으면(예전 앱) "일반", 이상한 값이면 400 으로 거절한다.
+     * (이상한 값을 조용히 "일반" 으로 바꾸면, 학생으로 가입한 줄 아는 사용자가 매칭에서 이유 없이 빠질 수 있다)
+     */
+    private static Member.Identity identityOrGeneral(Map<String, Object> args) {
+        String v = ApiJson.str(args, "identity");
+        if (v == null) {
+            return Member.Identity.GENERAL;
+        }
+        Member.Identity identity = ApiJson.identityFrom(v);
+        if (identity == null) {
+            throw new IllegalArgumentException("identity 는 STUDENT 또는 GENERAL 이어야 합니다.");
+        }
+        return identity;
     }
 
     /** 꼭 있어야 하는 글자 값. 없으면 IllegalArgumentException → 400 */

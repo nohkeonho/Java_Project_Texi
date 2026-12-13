@@ -44,6 +44,19 @@ public class ScoreBasedMatcher {
         }
     }
 
+    /**
+     * 회원 신분 (알고리즘 담당 V2 코드의 MemberType 을 그대로 옮김).
+     * 알고리즘 패키지가 DB 모델(taxi.model)에 묶이지 않도록 따로 둔다. 이름은 Member.Identity 와 같다.
+     */
+    public enum MemberType {
+        STUDENT, GENERAL
+    }
+
+    /** 원하는 동승자 유형 (V2 코드의 PartnerType). 이름은 RideRequest.PartnerType 과 같다. */
+    public enum PartnerType {
+        ANY, STUDENT, GENERAL
+    }
+
     public static class UserRequest {
         public final String userId;
         public final String originName;
@@ -56,6 +69,8 @@ public class ScoreBasedMatcher {
         public final double rating;        // 사용자 평점 (신규 유저 기본값 3.5)
         public final boolean isRestricted; // 신고 누적 이용 제한 여부
         public final int maxGroupSize;     // 동승인원: 나 포함 택시 전체 희망 인원 (2~4, 기본 4 = 정원까지)
+        public final MemberType memberType;   // 신분 (학생/일반)
+        public final PartnerType partnerType; // 원하는 동승자 유형 (상관없음/학생/일반) = 매칭 조건
 
         /** 동승인원을 지정하지 않는 기존 생성자 → 정원(4명)까지 허용. 시뮬레이터 등 기존 코드는 그대로 동작한다. */
         public UserRequest(
@@ -91,6 +106,32 @@ public class ScoreBasedMatcher {
                 boolean isRestricted,
                 int maxGroupSize
         ) {
+            // 신분·동승자 유형을 주지 않으면 "일반, 상관없음" → 조건 없이 누구와도 묶일 수 있다 (시뮬레이터 등 기존 코드용)
+            this(userId, originName, origin, destinationName, destination, maxDetourRatio, passengerCount,
+                    requestTimeMillis, rating, isRestricted, maxGroupSize, MemberType.GENERAL, PartnerType.ANY);
+        }
+
+        /**
+         * 신분(memberType)·동승자 유형(partnerType)까지 받는 생성자. (학생/일반 매칭 조건)
+         * 예) memberType = STUDENT, partnerType = STUDENT → 학생이고, 학생하고만 타고 싶다
+         */
+        public UserRequest(
+                String userId,
+                String originName,
+                LatLng origin,
+                String destinationName,
+                LatLng destination,
+                double maxDetourRatio,
+                int passengerCount,
+                long requestTimeMillis,
+                double rating,
+                boolean isRestricted,
+                int maxGroupSize,
+                MemberType memberType,
+                PartnerType partnerType
+        ) {
+            this.memberType = (memberType == null) ? MemberType.GENERAL : memberType;
+            this.partnerType = (partnerType == null) ? PartnerType.ANY : partnerType;
             // 범위를 벗어난 값이 와도 알고리즘이 망가지지 않게 1~정원 사이로 맞춘다
             this.maxGroupSize = Math.max(1, Math.min(MAX_TAXI_CAPACITY, maxGroupSize));
             this.userId = userId;
@@ -183,6 +224,40 @@ public class ScoreBasedMatcher {
         }
     }
 
+    // --- 학생/일반 조건 (알고리즘 담당 ScoreBasedMatcherV2 의 코드를 옮겨 온 것) ---
+
+    /**
+     * 새 후보를 그룹에 넣어도 되는지: 그룹원 한 명 한 명과 "서로" 조건을 만족해야 한다.
+     *  - 기존 그룹원이 원하는 유형에 후보의 신분이 맞는가
+     *  - 후보가 원하는 유형에 기존 그룹원의 신분이 맞는가
+     * 예) 그룹 [A(학생, 학생만)] + 후보 B(일반, 상관없음) → A 의 조건에 B 가 안 맞아서 false
+     */
+    public boolean isPartnerTypeCompatible(List<UserRequest> group, UserRequest candidate) {
+        for (UserRequest member : group) {
+            if (!matchesCondition(member.partnerType, candidate.memberType)) {
+                return false;
+            }
+            if (!matchesCondition(candidate.partnerType, member.memberType)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** desiredPartner 조건을 고른 사람이 actualMember 신분인 사람과 탈 수 있는지 */
+    private boolean matchesCondition(PartnerType desiredPartner, MemberType actualMember) {
+        if (desiredPartner == PartnerType.ANY) {
+            return true;
+        }
+        if (desiredPartner == PartnerType.STUDENT) {
+            return actualMember == MemberType.STUDENT;
+        }
+        if (desiredPartner == PartnerType.GENERAL) {
+            return actualMember == MemberType.GENERAL;
+        }
+        return false;
+    }
+
     // --- 3. 점수 기반 동일 목적지 매칭 메인 로직 ---
     public List<MatchResult> match(List<UserRequest> queue, long currentTimeMillis) {
         List<MatchResult> results = new ArrayList<>();
@@ -209,6 +284,10 @@ public class ScoreBasedMatcher {
                     // 1) 정원 초과 검사 : 택시 정원 + 그룹·후보가 원하는 동승인원까지 함께 확인
                     int capacityWithCandidate = Math.min(groupCapacity, candidate.maxGroupSize);
                     if (currentPassengers + candidate.passengerCount > capacityWithCandidate) {
+                        continue;
+                    }
+                    // 1-1) 학생/일반 조건 검사 : 그룹원 모두와 "서로" 조건이 맞아야 한다
+                    if (!isPartnerTypeCompatible(group, candidate)) {
                         continue;
                     }
                     // 2) 동일 목적지 필수 검사 (목적지가 같은 사람만 탑승)

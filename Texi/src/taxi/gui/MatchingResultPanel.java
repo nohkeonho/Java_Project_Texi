@@ -374,15 +374,15 @@ public class MatchingResultPanel extends JPanel implements ScreenListener {
         StringBuilder names = new StringBuilder("<html>");
         for (MatchView.Rider r : match.getRiders()) {
             names.append(r.getPickupOrder()).append(". ").append(r.getNickname());
+            // [학생/일반] 동승자의 신분 배지. 학생은 파란색, 일반은 초록색으로 구분한다. (나 자신은 표시하지 않음)
+            //   매칭 조건(동승자 유형)을 만족한 사람끼리만 묶이므로, 여기서는 "누가 어떤 신분인지" 확인용으로 보여 준다.
+            if (!r.isMe()) {
+                String badgeColor = (r.getIdentity() == taxi.model.Member.Identity.STUDENT) ? "#2E6BE6" : "#1E8C5A";
+                names.append(" <font color='").append(badgeColor).append("'><b>[").append(r.getIdentityText()).append("]</b></font>");
+            }
             names.append(r.isMe() ? " (나)" : " <font color='#787878'>" + r.getRatingText() + "</font>");
             if (r.getPassengerCount() > 1) {
                 names.append(" · 일행 ").append(r.getPassengerCount()).append("명");
-            }
-            // [4주차 피드백] 동승자의 탑승 선호 유형 표출
-            //   "상관없어요"(ANY)도 표시한다. 생략하면 "선호가 없는 것"인지 "화면이 못 받아 온 것"인지
-            //   구분이 안 되므로, 모든 동승자에게 선호 문구가 한 줄씩 보이게 한다. (나 자신은 표시하지 않음)
-            if (!r.isMe()) {
-                names.append("<br>&nbsp;&nbsp;&nbsp;<font color='#2E6BE6'>“").append(r.getRidePrefText()).append("”</font>");
             }
             if (!r.isMe() && !r.isAccepted()) {
                 names.append(" <font color='#E1412D'>수락 대기</font>");

@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +16,7 @@ import java.util.TreeMap;
 
 import taxi.db.DBConnection;
 import taxi.model.MatchMember;
+import taxi.model.Member;
 import taxi.model.RideMatch;
 import taxi.model.RideRequest;
 
@@ -61,9 +63,11 @@ public class RideMatchDAO {
         // ORDER BY request_id : 여러 행을 잠글 때 항상 같은 순서로 잠가야
         // 두 매칭 작업이 서로의 잠금을 기다리는 "교착 상태(deadlock)"가 덜 생긴다.
         // gender : 요청한 회원의 성별을 함께 읽는다. (괄호 안 SELECT 는 읽기만 하므로 member 행은 잠그지 않는다)
-        String lockSql = "SELECT request_id, member_id, status, passenger_count, desired_riders, depart_from, depart_until, "
+        // identity : 요청한 회원의 신분(학생/일반). partner_type(이 요청이 원하는 동승자 유형)과 서로 비교한다.
+        String lockSql = "SELECT request_id, member_id, status, passenger_count, desired_riders, partner_type, depart_from, depart_until, "
                        + "       (depart_until >= NOW()) AS not_expired, "
-                       + "       (SELECT m.gender FROM member m WHERE m.member_id = ride_request.member_id) AS gender "
+                       + "       (SELECT m.gender FROM member m WHERE m.member_id = ride_request.member_id) AS gender, "
+                       + "       (SELECT m.identity FROM member m WHERE m.member_id = ride_request.member_id) AS identity "
                        + "FROM ride_request WHERE request_id IN (" + in + ") "
                        + "ORDER BY request_id FOR UPDATE";
         String matchSql = "INSERT INTO ride_match (match_score, total_distance_m, total_fare) VALUES (?, ?, ?)";
@@ -420,6 +424,9 @@ public class RideMatchDAO {
         Map<Long, Long> memberOfRequest = new TreeMap<>();
         Set<Long> memberIds = new HashSet<>();
         Set<String> genders = new HashSet<>();   // 참여자들의 성별 모음. 크기가 1 이어야 동성 매칭
+        // 참여자별 [신분, 원하는 동승자 유형]. 학생/일반 조건을 서로 만족하는지 마지막에 한꺼번에 검사한다
+        Map<Long, Member.Identity> identityOf = new HashMap<>();
+        Map<Long, RideRequest.PartnerType> partnerTypeOf = new HashMap<>();
         int totalPassengers = 0;
         int minDesired = RideRequest.TAXI_SEATS;   // 참여자들이 원하는 동승인원 중 가장 작은 값
         Timestamp latestFrom = null;    // 모든 요청의 "가장 이른 출발" 중 제일 늦은 것
@@ -444,6 +451,8 @@ public class RideMatchDAO {
                         throw new IllegalStateException("한 사람의 요청 두 개를 같은 매칭에 묶을 수 없습니다.");
                     }
                     genders.add(rs.getString("gender"));
+                    identityOf.put(memberId, Member.Identity.valueOf(rs.getString("identity")));
+                    partnerTypeOf.put(memberId, RideRequest.PartnerType.valueOf(rs.getString("partner_type")));
                     totalPassengers += rs.getInt("passenger_count");
                     minDesired = Math.min(minDesired, rs.getInt("desired_riders"));
 
@@ -466,6 +475,16 @@ public class RideMatchDAO {
         // 성별이 2가지 이상 섞여 있으면(남+여) 저장하지 않는다.
         if (genders.size() != 1) {
             throw new IllegalStateException("동성끼리만 합승할 수 있습니다. (성별이 다른 요청이 섞여 있습니다)");
+        }
+        // 학생/일반 조건: 모든 참여자의 조건을 나머지 모든 참여자의 신분이 만족해야 한다.
+        //   후보 SQL 은 "나 ↔ 후보" 두 사람씩만 비교하므로, 후보끼리(B ↔ C)도 맞는지 저장 직전에 한 번 더 확인한다.
+        for (Map.Entry<Long, RideRequest.PartnerType> want : partnerTypeOf.entrySet()) {
+            for (Map.Entry<Long, Member.Identity> other : identityOf.entrySet()) {
+                if (!want.getKey().equals(other.getKey()) && !want.getValue().accepts(other.getValue())) {
+                    throw new IllegalStateException("동승자 유형 조건이 맞지 않는 요청이 섞여 있습니다. ("
+                            + want.getValue().getLabel() + "만 원하는 참여자와 " + other.getValue().getLabel() + " 참여자)");
+                }
+            }
         }
         if (totalPassengers > RideRequest.TAXI_SEATS) {
             throw new IllegalStateException("인원 합계(" + totalPassengers + "명)가 택시 좌석 수("

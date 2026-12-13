@@ -22,18 +22,20 @@ public class MemberDAO {
 
     // 조회할 때 자주 쓰는 컬럼 목록 (비밀번호 해시 포함)
     private static final String COLUMNS =
-            "member_id, email, password_hash, nickname, gender, member_type, "
+            "member_id, email, password_hash, nickname, gender, member_type, identity, "
           + "location_agreed_at, ride_style, is_virtual, avg_rating, rating_count, status, created_at";
 
     /**
      * 회원 가입. 새로 만들어진 member_id 를 돌려준다.
      * member_type 은 객체에 값이 있으면 그 값, 없으면(null) USER 로 저장한다.
      * (AuthService.signUp 은 Member 를 새로 만들기 때문에 항상 USER 가 들어간다)
+     * identity(신분 학생/일반)도 같은 방식: 값이 없으면 GENERAL 로 저장한다.
      */
     public long insert(Member m) throws SQLException {
-        String sql = "INSERT INTO member (email, password_hash, nickname, gender, member_type, is_virtual) "
-                   + "VALUES (?, ?, ?, ?, ?, ?)";
+        String sql = "INSERT INTO member (email, password_hash, nickname, gender, member_type, identity, is_virtual) "
+                   + "VALUES (?, ?, ?, ?, ?, ?, ?)";
         Member.Type type = (m.getMemberType() == null) ? Member.Type.USER : m.getMemberType();
+        Member.Identity identity = (m.getIdentity() == null) ? Member.Identity.GENERAL : m.getIdentity();
         // RETURN_GENERATED_KEYS : AUTO_INCREMENT 로 생성된 번호를 돌려받겠다는 옵션
         try (Connection con = DBConnection.getConnection();
              PreparedStatement ps = con.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -42,7 +44,8 @@ public class MemberDAO {
             ps.setString(3, m.getNickname());
             ps.setString(4, m.getGender());
             ps.setString(5, type.name());   // enum -> 문자열 ("USER" / "ADMIN")
-            ps.setBoolean(6, m.isVirtual());
+            ps.setString(6, identity.name());   // enum -> 문자열 ("STUDENT" / "GENERAL")
+            ps.setBoolean(7, m.isVirtual());
             ps.executeUpdate();
 
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -216,6 +219,7 @@ public class MemberDAO {
         m.setNickname(rs.getString("nickname"));
         m.setGender(rs.getString("gender"));
         m.setMemberType(Member.Type.valueOf(rs.getString("member_type")));   // 문자열 -> enum
+        m.setIdentity(Member.Identity.valueOf(rs.getString("identity")));
         m.setLocationAgreedAt(DaoUtil.getDateTime(rs, "location_agreed_at"));
         m.setRideStyle(rs.getString("ride_style"));
         m.setVirtual(rs.getBoolean("is_virtual"));

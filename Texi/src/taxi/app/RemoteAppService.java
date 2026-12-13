@@ -143,9 +143,18 @@ public class RemoteAppService extends AppService {
     @Override
     public long signUp(String email, String password, String passwordConfirm, String nickname, String gender,
                        String rideStyle, boolean privacyAgreed, boolean locationAgreed) throws AppException {
+        return signUp(email, password, passwordConfirm, nickname, gender, rideStyle, Member.Identity.GENERAL,
+                privacyAgreed, locationAgreed);
+    }
+
+    @Override
+    public long signUp(String email, String password, String passwordConfirm, String nickname, String gender,
+                       String rideStyle, Member.Identity identity, boolean privacyAgreed, boolean locationAgreed)
+            throws AppException {
         Object data = call("signUp", new ApiJson.Obj()
                 .put("email", email).put("password", password).put("passwordConfirm", passwordConfirm)
                 .put("nickname", nickname).put("gender", gender).put("rideStyle", rideStyle)
+                .put("identity", identity == null ? null : identity.name())
                 .put("privacyAgreed", privacyAgreed).put("locationAgreed", locationAgreed));
         return Math.round(SimpleJson.num(data));
     }
@@ -171,16 +180,16 @@ public class RemoteAppService extends AppService {
 
     @Override
     public long requestRide(String originName, String destName, int passengers) throws AppException {
-        return requestRide(originName, destName, passengers, RideRequest.TAXI_SEATS, RideRequest.RidePref.ANY);
+        return requestRide(originName, destName, passengers, RideRequest.TAXI_SEATS, RideRequest.PartnerType.ANY);
     }
 
     @Override
     public long requestRide(String originName, String destName, int passengers,
-                            int desiredRiders, RideRequest.RidePref ridePref) throws AppException {
+                            int desiredRiders, RideRequest.PartnerType partnerType) throws AppException {
         Object data = call("requestRide", new ApiJson.Obj()
                 .put("origin", originName).put("destination", destName).put("passengers", passengers)
                 .put("desiredRiders", desiredRiders)
-                .put("ridePref", ridePref == null ? null : ridePref.name()));
+                .put("partnerType", partnerType == null ? null : partnerType.name()));
         return Math.round(SimpleJson.num(data));
     }
 

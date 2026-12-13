@@ -17,7 +17,8 @@ import taxi.model.RideRequest;
  *
  *  1번 비밀번호 8~16자   : 서버로 가입할 때 7자·17자 거부
  *  2번 회원 유형        : 로그인 응답에 memberType(USER)이 실려 오는지
- *  3·11 동승인원·선호   : 2인 희망자는 2명으로만 매칭, 매칭 결과에 상대의 탑승 선호가 보이는지
+ *  3·11 동승인원·유형   : 2인 희망자는 2명으로만 매칭, "학생만" 조건이 서버를 거쳐도 지켜지는지,
+ *                        매칭 결과에 동승자의 신분(학생/일반)이 실려 오는지
  *  4번 즐겨찾기        : 5개까지 저장, 6번째 거부, 별칭 중복·없는 장소 거부, 남의 것 삭제 불가
  *
  * [실행 방법] integration_seed.sql 을 넣은 뒤 Run As → Java Application (서버는 이 프로그램이 직접 켠다)
@@ -88,13 +89,16 @@ public class Week4RemoteTest {
         String emailA = "wa" + stamp + "@sunmoon.test";
         String emailB = "wb" + stamp + "@sunmoon.test";
         String emailC = "wc" + stamp + "@sunmoon.test";
-        long idA = a.signUp(emailA, "abcd123456789012", "abcd123456789012", "사주A" + tag, "M", null, true, true);
+        // A 는 학생으로 가입 (신분까지 받는 signUp → 서버로 identity 가 전달되는지도 함께 확인)
+        long idA = a.signUp(emailA, "abcd123456789012", "abcd123456789012", "사주A" + tag, "M", null,
+                Member.Identity.STUDENT, true, true);
         check("16자 비밀번호로 가입 성공 (번호 " + idA + ")", idA > 0);
 
         // ------------------------------------------------------------
         System.out.println("===== 2. 회원 유형 =====");
         Member me = a.login(emailA, "abcd123456789012");
         check("로그인 응답의 회원 유형 = USER (일반)", me.getMemberType() == Member.Type.USER && !me.isAdmin());
+        check("로그인 응답의 신분 = 학생 (가입할 때 고른 값)", me.getIdentity() == Member.Identity.STUDENT);
 
         // ------------------------------------------------------------
         System.out.println("===== 4. 즐겨찾기 (서버 모드) =====");
@@ -110,7 +114,7 @@ public class Week4RemoteTest {
         long firstId = favs.get(0).getFavoriteId();
 
         RemoteAppService b = new RemoteAppService(url);
-        b.signUp(emailB, "abc12345", "abc12345", "사주B" + tag, "M", null, true, true);
+        b.signUp(emailB, "abc12345", "abc12345", "사주B" + tag, "M", null, Member.Identity.STUDENT, true, true);
         b.login(emailB, "abc12345");
         expectFail("남의 즐겨찾기 삭제 불가", () -> b.deleteFavorite(firstId), "없는 즐겨찾기");
         a.deleteFavorite(firstId);
@@ -119,22 +123,24 @@ public class Week4RemoteTest {
         expectFail("없는 장소 거부", () -> a.addFavorite("어딘가", "없는장소이름xyz"), "찾을 수 없습니다");
 
         // ------------------------------------------------------------
-        System.out.println("===== 3·11. 동승인원·탑승 선호 (서버 모드) =====");
+        System.out.println("===== 3·11. 동승인원·동승자 유형 (서버 모드) =====");
         RemoteAppService c = new RemoteAppService(url);
+        // C 는 신분을 고르지 않는 예전 방식으로 가입 → 일반
         c.signUp(emailC, "abc12345", "abc12345", "사주C" + tag, "M", null, true, true);
         c.login(emailC, "abc12345");
 
         expectFail("일행 2명 + 2인 매칭 거부", () -> a.requestRide("선문대 기숙사", "탕정역", 2, 2,
-                RideRequest.RidePref.QUIET), "동승인원");
+                RideRequest.PartnerType.ANY), "동승인원");
 
-        // B, C 는 4인까지 괜찮다고 먼저 호출, A 는 "2인만, 조용히"
-        Map<Long, RideRequest.RidePref> prefOf = new HashMap<>();
-        b.requestRide("선문대 기숙사", "탕정역", 1, 4, RideRequest.RidePref.TALK);
-        prefOf.put(b.getSession().getMemberId(), RideRequest.RidePref.TALK);
-        c.requestRide("선문대 기숙사", "탕정역", 1, 4, RideRequest.RidePref.ANY);
-        prefOf.put(c.getSession().getMemberId(), RideRequest.RidePref.ANY);
-        a.requestRide("선문대 기숙사", "탕정역", 1, 2, RideRequest.RidePref.QUIET);
-        prefOf.put(idA, RideRequest.RidePref.QUIET);
+        // B(학생), C(일반)는 4인까지 괜찮다고 먼저 호출. A(학생)는 "2인만, 학생만"
+        //   → C 는 일반이라 A 의 조건에 안 맞고, 2인이라 한 명만 → A 의 상대는 B 여야 한다
+        Map<Long, Member.Identity> identityOf = new HashMap<>();
+        b.requestRide("선문대 기숙사", "탕정역", 1, 4, RideRequest.PartnerType.ANY);
+        identityOf.put(b.getSession().getMemberId(), Member.Identity.STUDENT);
+        c.requestRide("선문대 기숙사", "탕정역", 1, 4, RideRequest.PartnerType.ANY);
+        identityOf.put(c.getSession().getMemberId(), Member.Identity.GENERAL);
+        a.requestRide("선문대 기숙사", "탕정역", 1, 2, RideRequest.PartnerType.STUDENT);
+        identityOf.put(idA, Member.Identity.STUDENT);
 
         MatchView m = a.findMatch();
         check("A 매칭 성공", m != null);
@@ -142,21 +148,23 @@ public class Week4RemoteTest {
             return;
         }
         check("2인 희망자 A 의 매칭 인원 = 2명 (실제 " + m.getTotalPassengers() + "명)", m.getTotalPassengers() == 2);
-        boolean prefShown = true;
+        check("학생만 원한 A 의 상대 = 학생 B (일반 C 는 빠짐)",
+                m.getPartners().size() == 1 && m.getPartners().get(0).getMemberId() == b.getSession().getMemberId());
+        boolean identityShown = true;
         for (MatchView.Rider r : m.getRiders()) {
-            System.out.println("    " + r.getNickname() + " · " + r.getRidePrefText());
-            prefShown &= r.getRidePref() == prefOf.get(r.getMemberId());
+            System.out.println("    " + r.getNickname() + " · " + r.getIdentityText());
+            identityShown &= r.getIdentity() == identityOf.get(r.getMemberId());
         }
-        check("매칭 결과에 각자 고른 탑승 선호가 실려 옴", prefShown);
+        check("매칭 결과에 각자의 신분(학생/일반)이 실려 옴", identityShown);
 
-        // 상대 쪽 화면에서도 A 의 "조용히 가고 싶어요" 가 보이는지
-        RemoteAppService partner = (m.getPartners().get(0).getMemberId() == b.getSession().getMemberId()) ? b : c;
+        // 상대(B) 화면에서도 A 의 신분 "학생" 이 보이는지
+        RemoteAppService partner = b;
         MatchView pm = partner.findMatch();
-        boolean partnerSeesQuiet = false;
+        boolean partnerSeesStudent = false;
         for (MatchView.Rider r : pm.getRiders()) {
-            partnerSeesQuiet |= r.getMemberId() == idA && r.getRidePref() == RideRequest.RidePref.QUIET;
+            partnerSeesStudent |= r.getMemberId() == idA && r.getIdentity() == Member.Identity.STUDENT;
         }
-        check("상대 화면에 A 의 '조용히 가고 싶어요' 표출", partnerSeesQuiet);
+        check("상대 화면에 A 의 신분 '학생' 표출", partnerSeesStudent);
 
         // 정리 : 매칭 거절 + 남은 사람 호출 취소 (다음 실행에 섞이지 않게)
         a.rejectMatch();
