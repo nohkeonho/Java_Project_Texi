@@ -8,11 +8,29 @@ public class Member {
     /** 회원 상태: 정상 / 이용정지 / 탈퇴 */
     public enum Status { ACTIVE, SUSPENDED, WITHDRAWN }
 
+    /**
+     * 회원 유형: 일반 회원 / 관리자  (DB 의 member_type 컬럼과 이름이 같아야 한다)
+     *  - USER  : 회원가입으로 만들어지는 모든 회원 (기본값)
+     *  - ADMIN : 신고 검토·이용정지 해제 같은 관리 기능을 쓰는 계정
+     * 관리자는 회원가입 화면으로 만들지 않고 MemberDAO.updateMemberType() 이나 SQL 로만 지정한다.
+     * (가입 화면에서 고를 수 있으면 누구나 관리자가 될 수 있으니까!)
+     */
+    public enum Type {
+        USER("일반"), ADMIN("관리자");
+
+        private final String label;   // 화면에 보여 줄 한글 이름
+
+        Type(String label) { this.label = label; }
+
+        public String getLabel() { return label; }
+    }
+
     private long memberId;
     private String email;
     private String passwordHash;      // 비밀번호 "해시값" (원문 아님!)
     private String nickname;
     private String gender;            // "M" 또는 "F"
+    private Type memberType = Type.USER;   // 회원 유형 (기본은 일반 회원)
     private LocalDateTime locationAgreedAt;   // 위치정보 동의 시각 (null이면 미동의)
     private boolean virtual;          // 시뮬레이터용 가상 사용자 여부
     private double avgRating;
@@ -30,6 +48,11 @@ public class Member {
     public void setNickname(String nickname) { this.nickname = nickname; }
     public String getGender() { return gender; }
     public void setGender(String gender) { this.gender = gender; }
+    public Type getMemberType() { return memberType; }
+    public void setMemberType(Type memberType) { this.memberType = memberType; }
+
+    /** 관리자 여부. 화면에서 if (me.isAdmin()) { 관리자 메뉴 보이기 } 처럼 쓰면 된다. */
+    public boolean isAdmin() { return memberType == Type.ADMIN; }
     public LocalDateTime getLocationAgreedAt() { return locationAgreedAt; }
     public void setLocationAgreedAt(LocalDateTime locationAgreedAt) { this.locationAgreedAt = locationAgreedAt; }
     public boolean isVirtual() { return virtual; }
@@ -46,6 +69,6 @@ public class Member {
     @Override
     public String toString() {
         return "Member{id=" + memberId + ", email=" + email + ", nickname=" + nickname
-                + ", avgRating=" + avgRating + ", status=" + status + "}";
+                + ", type=" + memberType + ", avgRating=" + avgRating + ", status=" + status + "}";
     }
 }
