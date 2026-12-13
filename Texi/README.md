@@ -45,11 +45,11 @@ PC 시간대가 **한국 시간(KST)** 이어야 합니다. (MySQL 서버 시간
 
 Eclipse 에서 `File → Import → Git → Projects from Git → Clone URI`
 - URI: `https://github.com/nohkeonho/Java_Project_Texi.git`
-- 브랜치: **`integration`** (통합 작업 브랜치. 나중에 `main` 으로 합칠 예정)
+- 브랜치: **`main`** (최종 통합본. `Final_integration` 브랜치에서 작업해 합쳤습니다. 이전 통합본 `integration` 은 기록용으로 그대로 둡니다)
 - 마지막 화면에서 **Import as general project** 를 고르지 말고 그냥 Cancel 해도 됩니다. (2-2 에서 자바 프로젝트로 따로 엽니다)
 
 > 이미 받아 둔 경우: 저장소 프로젝트 우클릭 → `Team → Pull`.
-> `integration` 브랜치가 안 보이면 `Team → Fetch from Upstream` 후 `Team → Switch To → Other... → Remote Tracking → origin/integration → Check Out as New Local Branch`.
+> 다른 브랜치를 쓰고 있었다면 `Team → Fetch from Upstream` 후 `Team → Switch To → main` (목록에 없으면 `Other... → Remote Tracking → origin/main → Check Out as New Local Branch`).
 
 ### 2-2. `Texi` 폴더를 자바 프로젝트로 열기
 

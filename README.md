@@ -4,7 +4,10 @@
 
 - `Texi/` : Java Swing 앱 (화면 + 서버 A 역할 + 서버 B DB + 매칭 알고리즘 통합). **시연은 이 프로젝트로 합니다.**
 - `server-a/` : 서버 A 담당(YunChan Bae)의 Spring Boot 서버. `feature/backend-a` 브랜치를 커밋 기록과 함께 가져왔고, **Swing 앱이 접속하는 통합 서버**로 연결했습니다 (`/api/...`). 조원의 STOMP WebSocket 매칭(`/ws`)도 그대로 들어 있습니다.
-- 루트의 `build.gradle`, `src/` 등 : 서버 A의 예전(1주차) 버전과 이전 GUI 파일. 최신 서버 A는 `server-a/` 입니다.
+- 루트의 `build.gradle`, `src/` 등 : 서버 A의 예전(1주차) 버전. 최신 서버 A는 `server-a/` 입니다.
+- 루트의 `*Panel.java`, `TaxiSharePrototype.java` 등 : GUI 담당이 올린 화면 원본(고정 데이터 버전). 디자인은 `Texi/src/taxi/gui` 에 옮겨 DB·서버와 연결했습니다.
+- 루트의 `ScoreBasedMatcher*.java` : 알고리즘 담당 원본. V2 의 동승자 유형 필터·최대 인원·반경 단계 확대는 `Texi/src/taxi/algorithm/ScoreBasedMatcher.java` 에 반영했습니다.
+- 브랜치 : **`main` 이 최종본**입니다 (`Final_integration` 에서 통합 작업 후 합침). `integration` 은 이전 통합본 기록입니다.
 
 ## 서버 A 실행 (`server-a/`)
 

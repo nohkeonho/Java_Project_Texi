@@ -69,7 +69,7 @@ public class ProfilePanel extends JPanel {
         addFormField("비밀번호", pwField);
         add(Box.createVerticalStrut(10));
 
-        // 성별 선택
+        // 성별 선택 (♂ / ♀ 아이콘 + 토글 버튼)
         JPanel genderWrapper = new JPanel();
         genderWrapper.setLayout(new BoxLayout(genderWrapper, BoxLayout.Y_AXIS));
         genderWrapper.setOpaque(false);
@@ -87,8 +87,8 @@ public class ProfilePanel extends JPanel {
         genderGrid.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         genderGroup = new ButtonGroup();
-        maleBtn = createGenderToggle("남성");
-        femaleBtn = createGenderToggle("여성");
+        maleBtn = createGenderToggle("남성", true);
+        femaleBtn = createGenderToggle("여성", false);
         genderGroup.add(maleBtn);
         genderGroup.add(femaleBtn);
 
@@ -203,24 +203,71 @@ public class ProfilePanel extends JPanel {
         add(wrapper);
     }
 
-    private JToggleButton createGenderToggle(String text) {
-        JToggleButton btn = new JToggleButton(text);
+    private JToggleButton createGenderToggle(String text, boolean isMale) {
+        Icon genderIcon = new Icon() {
+            @Override
+            public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+                boolean selected = (c instanceof AbstractButton) && ((AbstractButton) c).isSelected();
+                Color iconColor = selected
+                        ? (isMale ? TaxiSharePrototype.PRIMARY_BLUE : new Color(225, 70, 120))
+                        : TaxiSharePrototype.TEXT_GRAY;
+
+                g2.setColor(iconColor);
+                g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+
+                if (isMale) {
+                    // ♂ 아이콘
+                    g2.drawOval(x + 2, y + 6, 9, 9);
+                    g2.drawLine(x + 10, y + 7, x + 15, y + 2);
+                    g2.drawLine(x + 11, y + 2, x + 15, y + 2);
+                    g2.drawLine(x + 15, y + 2, x + 15, y + 6);
+                } else {
+                    // ♀ 아이콘
+                    g2.drawOval(x + 4, y + 1, 9, 9);
+                    g2.drawLine(x + 8, y + 10, x + 8, y + 16);
+                    g2.drawLine(x + 5, y + 13, x + 11, y + 13);
+                }
+
+                g2.dispose();
+            }
+
+            @Override
+            public int getIconWidth() {
+                return 18;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return 18;
+            }
+        };
+
+        JToggleButton btn = new JToggleButton(text, genderIcon);
         btn.setFont(new Font("맑은 고딕", Font.BOLD, 13));
+        btn.setIconTextGap(6);
         btn.setFocusPainted(false);
+        btn.setBackground(TaxiSharePrototype.BG_WHITE);
+        btn.setForeground(TaxiSharePrototype.TEXT_DARK);
         btn.setBorder(BorderFactory.createLineBorder(TaxiSharePrototype.BORDER_GRAY, 1, true));
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         btn.addActionListener(e -> refreshGenderStyles());
         return btn;
     }
 
     private void refreshGenderStyles() {
+        if (maleBtn == null || femaleBtn == null) return;
+
         maleBtn.setBackground(maleBtn.isSelected() ? TaxiSharePrototype.HERO_CIRCLE_BG : TaxiSharePrototype.BG_WHITE);
         maleBtn.setForeground(maleBtn.isSelected() ? TaxiSharePrototype.PRIMARY_BLUE : TaxiSharePrototype.TEXT_DARK);
         maleBtn.setBorder(BorderFactory.createLineBorder(
                 maleBtn.isSelected() ? TaxiSharePrototype.PRIMARY_BLUE : TaxiSharePrototype.BORDER_GRAY, 1, true));
 
-        femaleBtn.setBackground(femaleBtn.isSelected() ? TaxiSharePrototype.HERO_CIRCLE_BG : TaxiSharePrototype.BG_WHITE);
-        femaleBtn.setForeground(femaleBtn.isSelected() ? TaxiSharePrototype.PRIMARY_BLUE : TaxiSharePrototype.TEXT_DARK);
+        femaleBtn.setBackground(femaleBtn.isSelected() ? new Color(255, 240, 245) : TaxiSharePrototype.BG_WHITE);
+        femaleBtn.setForeground(femaleBtn.isSelected() ? new Color(225, 70, 120) : TaxiSharePrototype.TEXT_DARK);
         femaleBtn.setBorder(BorderFactory.createLineBorder(
-                femaleBtn.isSelected() ? TaxiSharePrototype.PRIMARY_BLUE : TaxiSharePrototype.BORDER_GRAY, 1, true));
+                femaleBtn.isSelected() ? new Color(225, 70, 120) : TaxiSharePrototype.BORDER_GRAY, 1, true));
     }
 }

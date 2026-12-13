@@ -22,7 +22,6 @@ public class HomePanel extends JPanel {
         content.setBackground(TaxiSharePrototype.BG_WHITE);
         content.setBorder(new EmptyBorder(28, 24, 24, 24));
 
-        // 상단 헤더 (앱 타이틀 + 원형 프로필 아이콘 버튼)
         JPanel topHeaderRow = new JPanel(new BorderLayout());
         topHeaderRow.setOpaque(false);
         topHeaderRow.setMaximumSize(new Dimension(350, 38));
@@ -37,7 +36,7 @@ public class HomePanel extends JPanel {
         content.add(topHeaderRow);
         content.add(Box.createVerticalStrut(6));
 
-        welcomeLabel = UIComponents.createLabel("오늘도 같이 타고 가벼운 이동", 22, Font.BOLD, TaxiSharePrototype.TEXT_DARK);
+        welcomeLabel = UIComponents.createLabel("오늘도 같이 타고 가벼운 이동", 20, Font.BOLD, TaxiSharePrototype.TEXT_DARK);
         welcomeLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.add(welcomeLabel);
         content.add(Box.createVerticalStrut(6));
@@ -47,7 +46,6 @@ public class HomePanel extends JPanel {
         content.add(subCopy);
         content.add(Box.createVerticalStrut(22));
 
-        // 핵심 액션 카드: 택시 호출 바로가기
         JPanel heroCard = new JPanel();
         heroCard.setLayout(new BoxLayout(heroCard, BoxLayout.Y_AXIS));
         heroCard.setBackground(new Color(244, 247, 255));
@@ -82,7 +80,6 @@ public class HomePanel extends JPanel {
         content.add(heroCard);
         content.add(Box.createVerticalStrut(22));
 
-        // 자주 찾는 경로 섹션
         JLabel quickTitle = UIComponents.createLabel("자주 찾는 경로", 14, Font.BOLD, TaxiSharePrototype.TEXT_DARK);
         quickTitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.add(quickTitle);
@@ -94,7 +91,6 @@ public class HomePanel extends JPanel {
 
         content.add(Box.createVerticalGlue());
 
-        // 하단 안내 문구
         JLabel footerTip = UIComponents.createLabel("앱을 종료한 뒤 다시 실행하면 로그인부터 시작합니다.", 11, Font.PLAIN, TaxiSharePrototype.TEXT_GRAY);
         footerTip.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.add(footerTip);
@@ -120,11 +116,9 @@ public class HomePanel extends JPanel {
                 Color circleBg = hovered[0] ? TaxiSharePrototype.HERO_CIRCLE_BG : baseBg;
                 Color silhouetteColor = hovered[0] ? TaxiSharePrototype.PRIMARY_BLUE : new Color(55, 55, 55);
 
-                // 원형 배경
                 g2.setColor(circleBg);
                 g2.fillOval(x, y, size, size);
 
-                // 원형 내부에 사람 실루엣 클리핑
                 Area clipArea = new Area(new Ellipse2D.Double(x, y, size, size));
                 g2.setClip(clipArea);
 
@@ -132,27 +126,22 @@ public class HomePanel extends JPanel {
                 double headCx = x + size / 2.0;
                 double headCy = y + size * 0.37;
 
-                // 어깨 타원
                 double shoulderW = size * 0.68;
                 double shoulderH = size * 0.44;
                 double shoulderX = x + (size - shoulderW) / 2.0;
                 double shoulderY = y + size * 0.63;
 
-                // 머리 주변 컷아웃 테두리 (첨부 이미지의 머리-어깨 분리 느낌)
                 g2.setColor(circleBg);
                 g2.setStroke(new BasicStroke((float) (size * 0.065), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g2.draw(new Ellipse2D.Double(headCx - headR, headCy - headR, headR * 2, headR * 2));
 
-                // 어깨 채우기
                 g2.setColor(silhouetteColor);
                 g2.fill(new Ellipse2D.Double(shoulderX, shoulderY, shoulderW, shoulderH));
 
-                // 머리 주변 얇은 여백 다시 한 번 강조
                 g2.setColor(circleBg);
                 g2.setStroke(new BasicStroke((float) (size * 0.05), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g2.draw(new Ellipse2D.Double(headCx - headR, headCy - headR, headR * 2, headR * 2));
 
-                // 머리 원형 채우기
                 g2.setColor(silhouetteColor);
                 g2.fill(new Ellipse2D.Double(headCx - headR, headCy - headR, headR * 2, headR * 2));
 
@@ -241,7 +230,17 @@ public class HomePanel extends JPanel {
 
     public void setUserGreeting(String userName) {
         if (userName != null && !userName.trim().isEmpty()) {
-            welcomeLabel.setText(userName.trim() + "님, 오늘도 같이 이동할까요?");
+            String fullName = userName.trim();
+            int maxLen = 10;
+            String displayName = (fullName.length() > maxLen)
+                    ? fullName.substring(0, maxLen) + "…"
+                    : fullName;
+
+            welcomeLabel.setText(displayName + "님, 오늘도 같이 이동할까요?");
+            welcomeLabel.setToolTipText(fullName + "님, 오늘도 같이 이동할까요?");
+        } else {
+            welcomeLabel.setText("오늘도 같이 타고 가벼운 이동");
+            welcomeLabel.setToolTipText(null);
         }
     }
 }
