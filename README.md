@@ -41,6 +41,13 @@ Swing 앱 ──HTTP /api/...──▶ 서버 A (Spring, 8081) ──▶ ApiDisp
 - 앱 → 서버: `/pub/match/request`, `/pub/match/cancel`, `/pub/match/status`, 서버 → 앱: `/sub/match/{userId}`
 - 규칙: 출발 시간 ±15분, 출발지 500m·도착지 1km 이내, 한 요청 1~3명, 한 차 최대 4명, 대기 10분이 지나면 만료(30초마다 확인)
 - 메모리 대기열로 동작하는 별도 기능이라 Swing 앱의 매칭(DB, 점수 기반)과는 데이터가 섞이지 않습니다.
+- **4주차 추가 (`feature/backend-a` → `server-a/` 로 옮김)**
+  - `partnerType`: `ANY`(기본) / `SAME_TYPE`(같은 신분끼리만). 신분(학생/일반)은 **회원 DB 의 `member.identity`** 에서 읽습니다 (`DbMemberProfileProvider`).
+    아이디 칸에 회원 번호나 이메일(예: `user03@sunmoon.test`)을 넣으면 DB 값을, DB 에 없는 아이디(예: `user1`)는 "일반" 으로 봅니다.
+  - `maxPassengers`: 나 포함 택시 전체 희망 인원 2~4명 (Swing 앱의 "동승인원" 과 같은 규칙, 일행 수보다 커야 함). 그룹 인원은 그룹원들의 값 중 가장 작은 값을 넘지 않습니다.
+  - 반경 확대: 대기 3분마다 출발지·도착지 허용 반경을 기본값의 2배·3배로 넓힙니다 (최대 2단계).
+  - 매칭 결과(`members`)에 동승자의 신분·평균 평점이 함께 실려 옵니다.
+  - `GET /api/places?query=...`: 카카오 장소 검색 프록시 (`application.properties` 에 `kakao.rest-api-key=` 를 넣어야 동작, 키는 커밋 금지)
 
 ### 사용자 2명으로 확인하기 (`server-a/stomp_test.html`)
 

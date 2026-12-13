@@ -14,6 +14,10 @@ public class RideRequestDto {
     private LocalDateTime departureTime;
     private int passengerCount;
     private LocalDateTime createdAt; // 서버가 설정
+    private String partnerType;      // ANY(기본) | SAME_TYPE
+    private Integer maxPassengers;   // 이 합승의 최대 총 탑승 인원 (1~4, 기본 4)
+
+    public static final int DEFAULT_MAX_PASSENGERS = 4;
 
     /** 입력 검증. 문제가 없으면 null, 있으면 오류 메시지 반환 */
     public String validationError() {
@@ -23,7 +27,31 @@ public class RideRequestDto {
         // 택시 정원은 4명이므로 한 요청은 최대 3명까지만 받습니다.
         // (4명이 한 번에 요청하면 다른 사람이 탈 자리가 없어 절대 매칭되지 않음. Swing 앱과 같은 규칙)
         if (passengerCount < 1 || passengerCount > 3) return "탑승 인원은 1~3명이어야 합니다.";
+        // [4주차 서버 A + 통합] maxPassengers = 나 포함 택시 전체 희망 인원 (Swing 앱의 "동승인원" 과 같은 뜻)
+        //   Swing 앱 규칙과 맞춰 2~4명, 그리고 내 일행 수보다 커야 합승 상대가 탈 자리가 생긴다.
+        if (maxPassengers != null && (maxPassengers < 2 || maxPassengers > 4)) {
+            return "maxPassengers는 2~4 사이여야 합니다.";
+        }
+        if (passengerCount >= resolveMaxPassengers()) {
+            return "maxPassengers(" + resolveMaxPassengers() + ")는 탑승 인원(" + passengerCount + ")보다 커야 합니다.";
+        }
+        try {
+            PartnerType.parse(partnerType);
+        } catch (IllegalArgumentException e) {
+            return "partnerType은 ANY 또는 SAME_TYPE이어야 합니다.";
+        }
         return null;
+    }
+
+    /** 미지정이면 ANY */
+    public PartnerType resolvePartnerType() {
+        PartnerType t = PartnerType.parse(partnerType);
+        return t != null ? t : PartnerType.ANY;
+    }
+
+    /** 미지정이면 4 */
+    public int resolveMaxPassengers() {
+        return maxPassengers != null ? maxPassengers : DEFAULT_MAX_PASSENGERS;
     }
 
     private static boolean validCoord(double lat, double lng) {
@@ -63,6 +91,10 @@ public class RideRequestDto {
     public void setDepartureTime(LocalDateTime departureTime) { this.departureTime = departureTime; }
     public int getPassengerCount() { return passengerCount; }
     public void setPassengerCount(int passengerCount) { this.passengerCount = passengerCount; }
+    public String getPartnerType() { return partnerType; }
+    public void setPartnerType(String partnerType) { this.partnerType = partnerType; }
+    public Integer getMaxPassengers() { return maxPassengers; }
+    public void setMaxPassengers(Integer maxPassengers) { this.maxPassengers = maxPassengers; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }
