@@ -21,6 +21,9 @@ public final class RouteOverlay {
 
     private static final Color ROUTE_COLOR = new Color(47, 107, 255);     // 앱의 파란색과 비슷하게
     private static final Color OUTLINE_COLOR = new Color(255, 255, 255, 230);
+    // [GUI 담당 12/09 디자인] 출발 = 초록, 도착 = 빨강 원형 마커
+    private static final Color START_COLOR = new Color(34, 160, 85);
+    private static final Color END_COLOR = new Color(225, 65, 45);
 
     private RouteOverlay() {
     }
@@ -54,7 +57,24 @@ public final class RouteOverlay {
         g.setStroke(new BasicStroke(5f * scale, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.setColor(ROUTE_COLOR);
         g.draw(line);
+
+        // 경로의 처음(출발)과 끝(도착)에 색이 다른 원형 마커를 그린다
+        drawEndpoint(g, projection.toImagePixel(path.get(0), out.getWidth(), out.getHeight()), START_COLOR, scale);
+        drawEndpoint(g, projection.toImagePixel(path.get(path.size() - 1), out.getWidth(), out.getHeight()), END_COLOR, scale);
         g.dispose();
         return out;
+    }
+
+    /** 흰 바탕 원 + 색 테두리 + 가운데 점. (GUI 담당 화면의 drawPinMarker 와 같은 모양) */
+    private static void drawEndpoint(Graphics2D g, Point2D.Double p, Color color, float scale) {
+        double r = 12 * scale;        // 바깥 흰 원 반지름
+        double ring = 10 * scale;     // 색 테두리 반지름
+        double dot = 4 * scale;       // 가운데 점 반지름
+        g.setColor(Color.WHITE);
+        g.fill(new java.awt.geom.Ellipse2D.Double(p.x - r, p.y - r, r * 2, r * 2));
+        g.setColor(color);
+        g.setStroke(new BasicStroke(3.5f * scale));
+        g.draw(new java.awt.geom.Ellipse2D.Double(p.x - ring, p.y - ring, ring * 2, ring * 2));
+        g.fill(new java.awt.geom.Ellipse2D.Double(p.x - dot, p.y - dot, dot * 2, dot * 2));
     }
 }

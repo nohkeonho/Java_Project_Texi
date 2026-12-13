@@ -409,6 +409,7 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
     private void refreshRoute() {
         String origin = getOriginText();
         String dest = getDestinationText();
+        mapCanvas.setRouteNames(origin, dest);   // 그림 지도(지도 API 없음)의 마커 글자 "출발: ○○" 에 쓴다
         if (origin.isEmpty() || dest.isEmpty()) {
             mapCanvas.clearMap();
         } else {
@@ -638,6 +639,41 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
     /** 호출 화면 지도: 카카오 지도 이미지가 없을 때는 아래의 그림 지도를 그린다. */
     static class SampleMapCanvas extends MapCanvas {
         JLabel statusTag;   // "예시 지도" 표시 (실제 지도가 나오면 숨긴다)
+        private String originName = "";   // 마커 옆에 적을 출발지 이름
+        private String destName = "";     // 마커 옆에 적을 도착지 이름
+
+        /** 마커 글자용 출발지·도착지 이름을 바꾸고 다시 그린다. */
+        void setRouteNames(String origin, String dest) {
+            this.originName = (origin == null) ? "" : origin;
+            this.destName = (dest == null) ? "" : dest;
+            repaint();
+        }
+
+        /**
+         * [GUI 담당 12/09 디자인] 원형 마커 + 옆에 "출발: 선문대학교" 같은 글자.
+         * 흰 원 → 색 테두리 → 가운데 점 순서로 그려서, 어떤 바탕 위에서도 잘 보이게 한다.
+         */
+        private void drawPinMarker(Graphics2D g2, int x, int y, Color fillColor, String tag) {
+            g2.setColor(Color.WHITE);
+            g2.fillOval(x - 12, y - 12, 24, 24);
+            g2.setColor(fillColor);
+            g2.setStroke(new BasicStroke(3.5f));
+            g2.drawOval(x - 10, y - 10, 20, 20);
+            g2.fillOval(x - 4, y - 4, 8, 8);
+
+            g2.setFont(new Font("맑은 고딕", Font.BOLD, 10));
+            FontMetrics fm = g2.getFontMetrics();
+            // 글자가 화면 오른쪽 밖으로 나가면 마커 왼쪽에 쓴다 (도착 마커가 오른쪽 끝 가까이에 있어서)
+            int textX = x + 15;
+            if (textX + fm.stringWidth(tag) > getWidth() - 4) {
+                textX = x - 15 - fm.stringWidth(tag);
+            }
+            // 글자 뒤에 반투명 흰 바탕을 깔아서 도로·녹지 위에서도 읽히게 한다
+            g2.setColor(new Color(255, 255, 255, 210));
+            g2.fillRoundRect(textX - 3, y - fm.getAscent() + 1, fm.stringWidth(tag) + 6, fm.getHeight(), 6, 6);
+            g2.setColor(fillColor);
+            g2.drawString(tag, textX, y + 4);
+        }
 
         @Override
         protected void onMapChanged(boolean realMap) {
@@ -675,17 +711,10 @@ public class CallTaxiPanel extends JPanel implements ScreenListener {
             g2.setStroke(new BasicStroke(6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.draw(routePath);
 
-            g2.setColor(Color.WHITE);
-            g2.fillOval(63, 312, 24, 24);
-            g2.setColor(TaxiSharePrototype.PRIMARY_BLUE);
-            g2.setStroke(new BasicStroke(4f));
-            g2.drawOval(67, 316, 16, 16);
-
-            g2.setColor(Color.WHITE);
-            g2.fillOval(298, 112, 24, 24);
-            g2.setColor(TaxiSharePrototype.TEXT_DARK);
-            g2.setStroke(new BasicStroke(4f));
-            g2.drawOval(302, 116, 16, 16);
+            // 출발(초록) · 도착(빨강) 마커. 경로 선의 시작점(85, 318)과 끝점(308, 135)에 맞춘다
+            // (GUI 담당 화면의 "경유" 마커는 경유지 기능을 이번에 넣지 않아서 그리지 않는다)
+            drawPinMarker(g2, 85, 318, new Color(34, 160, 85), "출발: " + (originName.isEmpty() ? "-" : originName));
+            drawPinMarker(g2, 308, 135, TaxiSharePrototype.DISCOUNT_RED, "도착: " + (destName.isEmpty() ? "-" : destName));
         }
     }
 }

@@ -37,7 +37,7 @@ public class HomePanel extends JPanel {
         content.add(topHeaderRow);
         content.add(Box.createVerticalStrut(6));
 
-        welcomeLabel = UIComponents.createLabel("오늘도 같이 타고 가벼운 이동", 22, Font.BOLD, TaxiSharePrototype.TEXT_DARK);
+        welcomeLabel = UIComponents.createLabel("오늘도 같이 타고 가벼운 이동", 20, Font.BOLD, TaxiSharePrototype.TEXT_DARK);
         welcomeLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.add(welcomeLabel);
         content.add(Box.createVerticalStrut(6));
@@ -239,9 +239,25 @@ public class HomePanel extends JPanel {
         return item;
     }
 
+    /**
+     * 홈 인사말. [GUI 담당 12/09 디자인 반영]
+     *  - 글자 크기 22 → 20, 이름이 10자를 넘으면 "…" 으로 줄여서 한 줄을 넘지 않게 한다.
+     *  - 줄인 경우에도 마우스를 올리면(툴팁) 전체 이름이 보인다.
+     *  - 이름이 없으면(로그아웃 등) 기본 문구로 되돌린다. (예전 사람의 이름이 남아 있지 않게)
+     */
     public void setUserGreeting(String userName) {
         if (userName != null && !userName.trim().isEmpty()) {
-            welcomeLabel.setText(userName.trim() + "님, 오늘도 같이 이동할까요?");
+            String fullName = userName.trim();
+            int maxLen = 10;
+            String displayName = (fullName.length() > maxLen)
+                    ? fullName.substring(0, maxLen) + "…"
+                    : fullName;
+
+            welcomeLabel.setText(displayName + "님, 오늘도 같이 이동할까요?");
+            welcomeLabel.setToolTipText(fullName + "님, 오늘도 같이 이동할까요?");
+        } else {
+            welcomeLabel.setText("오늘도 같이 타고 가벼운 이동");
+            welcomeLabel.setToolTipText(null);
         }
     }
 }

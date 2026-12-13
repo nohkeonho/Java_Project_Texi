@@ -20,6 +20,7 @@ import taxi.model.RatingSummary;
  *
  *  - 아이디(이메일) : 보기만 가능 (로그인 ID 라서 바꾸지 않는다)
  *  - 성별           : 보기만 가능 (바꿀 수 있으면 "동성만 합승" 규칙을 피해 갈 수 있다)
+ *  - 신분(학생/일반) : 보기만 가능 (회원가입 때 고른 값. 매칭 조건에 쓰이므로 화면에서 바꾸지 않는다)
  *  - 닉네임, 동승 스타일 : 수정 가능 → member 테이블에 저장
  *  - 비밀번호 변경  : 세 칸을 모두 채웠을 때만 바꾼다 (현재 비밀번호 확인 필요)
  *  - 내 평점        : 평균 평점, 받은 개수, 매칭 점수에 반영되는 점수
@@ -35,6 +36,7 @@ public class ProfilePanel extends JPanel implements ScreenListener {
     private JLabel ratingDescLabel;
     private JLabel emailValue;
     private JLabel genderValue;
+    private JLabel identityValue;
     private UIComponents.RoundedTextField nicknameField;
     private JTextArea styleArea;
     private JLabel styleCounter;
@@ -93,6 +95,10 @@ public class ProfilePanel extends JPanel implements ScreenListener {
 
         genderValue = createReadOnlyValue();
         addFormField("성별 (동성 합승 규칙 때문에 변경할 수 없어요)", genderValue);
+        add(Box.createVerticalStrut(10));
+
+        identityValue = createReadOnlyValue();
+        addFormField("신분 (학생/일반, 가입할 때 고른 값)", identityValue);
         add(Box.createVerticalStrut(10));
 
         // 바꿀 수 있는 정보
@@ -185,7 +191,9 @@ public class ProfilePanel extends JPanel implements ScreenListener {
     private void showProfile(ProfileData data) {
         Member m = data.member;
         emailValue.setText(m.getEmail());
-        genderValue.setText("F".equals(m.getGender()) ? "여성" : "남성");
+        // GUI 담당 디자인처럼 ♂ / ♀ 기호를 앞에 붙인다 (읽기 전용이라 토글 버튼 대신 글자로)
+        genderValue.setText("F".equals(m.getGender()) ? "♀  여성" : "♂  남성");
+        identityValue.setText(m.getIdentity() == null ? Member.Identity.GENERAL.getLabel() : m.getIdentity().getLabel());
         nicknameField.setText(m.getNickname());
         styleArea.setText(m.getRideStyle() == null ? "" : m.getRideStyle());
         styleArea.setCaretPosition(0);

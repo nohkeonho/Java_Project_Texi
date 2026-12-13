@@ -3,6 +3,8 @@ package taxi.gui;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.MouseAdapter;
@@ -25,6 +27,7 @@ public class SignupPanel extends JPanel {
     private UIComponents.RoundedTextField nicknameField;
     private UIComponents.RoundedPasswordField pwField;
     private UIComponents.RoundedPasswordField pwConfirmField;
+    private JLabel pwRuleLabel;   // 비밀번호 규칙을 입력하는 동안 바로 알려 주는 안내 (GUI 담당 12/09 디자인)
     private JToggleButton maleCheck;
     private JToggleButton femaleCheck;
     private ButtonGroup genderGroup;
@@ -46,7 +49,7 @@ public class SignupPanel extends JPanel {
         setBorder(new EmptyBorder(25, 25, 25, 25));
 
         // 뒤로가기 헤더
-        JLabel backBtn = UIComponents.createLabel("←  로그인으로", 13, Font.PLAIN, TaxiSharePrototype.TEXT_GRAY);
+        JLabel backBtn = UIComponents.createLabel("←  로그인으로 돌아가기", 13, Font.PLAIN, TaxiSharePrototype.TEXT_GRAY);
         backBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         backBtn.addMouseListener(new MouseAdapter() {
             @Override
@@ -76,7 +79,7 @@ public class SignupPanel extends JPanel {
         titlePanel.add(title);
         titlePanel.add(Box.createVerticalStrut(4));
 
-        JLabel subtitle = UIComponents.createLabel("함께 탈 이웃에게 보여줄 정보를 알려주세요", 13, Font.PLAIN, TaxiSharePrototype.TEXT_GRAY);
+        JLabel subtitle = UIComponents.createLabel("안전한 택시 합승을 위해 정보를 입력해주세요", 13, Font.PLAIN, TaxiSharePrototype.TEXT_GRAY);
         subtitle.setAlignmentX(Component.LEFT_ALIGNMENT);
         titlePanel.add(subtitle);
 
@@ -96,7 +99,24 @@ public class SignupPanel extends JPanel {
         // 비밀번호
         pwField = new UIComponents.RoundedPasswordField("영문+숫자 8~16자");
         addFormField("비밀번호", pwField);
-        add(Box.createVerticalStrut(10));
+
+        // [GUI 담당 디자인 반영] 비밀번호 실시간 검사 안내
+        //   GUI 담당 화면은 "9자 이상" 으로 되어 있었지만, 실제 규칙은 서버 B 의 "영문+숫자 8~16자" 이므로
+        //   규칙을 화면에 따로 적지 않고 AuthService.validatePassword() 를 그대로 불러서 같은 문구를 보여 준다.
+        //   (규칙이 바뀌어도 화면과 서버가 어긋나지 않는다. 이 검사는 DB 를 쓰지 않아서 서버 모드에서도 괜찮다)
+        pwRuleLabel = UIComponents.createLabel(" ", 11, Font.BOLD, TaxiSharePrototype.TEXT_GRAY);
+        JPanel pwRuleWrapper = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+        pwRuleWrapper.setOpaque(false);
+        pwRuleWrapper.setMaximumSize(new Dimension(350, 18));
+        pwRuleWrapper.setAlignmentX(Component.CENTER_ALIGNMENT);
+        pwRuleWrapper.add(pwRuleLabel);
+        add(pwRuleWrapper);
+        pwField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override public void insertUpdate(DocumentEvent e) { updatePasswordRule(); }
+            @Override public void removeUpdate(DocumentEvent e) { updatePasswordRule(); }
+            @Override public void changedUpdate(DocumentEvent e) { updatePasswordRule(); }
+        });
+        add(Box.createVerticalStrut(6));
 
         // 비밀번호 확인
         pwConfirmField = new UIComponents.RoundedPasswordField("비밀번호를 한 번 더 입력하세요");
@@ -312,11 +332,33 @@ public class SignupPanel extends JPanel {
         add(wrapper);
     }
 
+    /**
+     * 비밀번호 칸이 바뀔 때마다 규칙을 검사해서 안내 문구를 바꾼다.
+     *  - 비어 있으면 안내 문구를 지운다 (아직 아무것도 입력하지 않았는데 빨간 글씨가 보이면 불편하므로)
+     *  - 규칙에 맞으면 초록색 "사용 가능", 아니면 빨간색으로 무엇이 문제인지
+     */
+    private void updatePasswordRule() {
+        String pw = pwField.getPasswordText();
+        if (pw.isEmpty()) {
+            pwRuleLabel.setText(" ");
+            return;
+        }
+        try {
+            Login_API.auth.AuthService.validatePassword(pw);
+            pwRuleLabel.setText("사용 가능한 비밀번호입니다. (" + pw.length() + "자)");
+            pwRuleLabel.setForeground(new Color(34, 160, 85));
+        } catch (Login_API.auth.AuthException e) {
+            pwRuleLabel.setText(e.getMessage());
+            pwRuleLabel.setForeground(TaxiSharePrototype.DISCOUNT_RED);
+        }
+    }
+
     private void clearForm() {
         if (idField != null) idField.setText("");
         if (nicknameField != null) nicknameField.setText("");
         if (pwField != null) pwField.setText("");
         if (pwConfirmField != null) pwConfirmField.setText("");
+        if (pwRuleLabel != null) pwRuleLabel.setText(" ");
         if (genderGroup != null) genderGroup.clearSelection();
         if (maleCheck != null) {
             maleCheck.setBackground(TaxiSharePrototype.BG_WHITE);
