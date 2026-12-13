@@ -7,7 +7,7 @@
 - 루트의 `build.gradle`, `src/` 등 : 서버 A의 예전(1주차) 버전. 최신 서버 A는 `server-a/` 입니다.
 - 루트의 `*Panel.java`, `TaxiSharePrototype.java` 등 : GUI 담당이 올린 화면 원본(고정 데이터 버전). 디자인은 `Texi/src/taxi/gui` 에 옮겨 DB·서버와 연결했습니다.
 - 루트의 `ScoreBasedMatcher*.java` : 알고리즘 담당 원본. V2 의 동승자 유형 필터·최대 인원·반경 단계 확대는 `Texi/src/taxi/algorithm/ScoreBasedMatcher.java` 에 반영했습니다.
-- 브랜치 : **`main` 이 최종본**입니다 (`Final_integration` 에서 통합 작업 후 합침). `integration` 은 이전 통합본 기록입니다.
+- 브랜치 : **`Final_integration` 이 최종본**이자 저장소의 기본 브랜치입니다. `main` 은 통합 전 각자 올린 파일이 있는 브랜치(PR #8 로 합칠 예정), `integration` 은 이전 통합본 기록입니다.
 
 ## 서버 A 실행 (`server-a/`)
 
