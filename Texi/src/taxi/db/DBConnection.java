@@ -27,7 +27,8 @@ public class DBConnection {
     // static 블록: 클래스가 처음 사용될 때 딱 한 번 실행된다. 여기서 설정 파일을 읽는다.
     static {
         Properties props = new Properties();
-        try (FileInputStream in = new FileInputStream(CONFIG_FILE)) {
+        // 보통은 실행 폴더의 db.properties. Spring 서버처럼 실행 폴더가 다르면 taxi.config.dir 폴더에서 읽는다 (ConfigFiles)
+        try (FileInputStream in = new FileInputStream(ConfigFiles.file(CONFIG_FILE))) {
             props.load(in);
         } catch (IOException e) {
             // 설정 파일이 없으면 프로그램을 계속할 수 없으므로 바로 에러로 알려 준다.

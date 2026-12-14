@@ -26,7 +26,7 @@
 --   보고서에는 개인별 행이 아니라 summary_view 같은 "합계·평균"만 싣는 것을 원칙으로 한다.
 --
 -- 실행 방법 : MySQL Workbench 에서 열고 ⚡ 전체 실행, 또는 mysql> source 전체경로/deidentify_export.sql
--- 필요 조건 : 원본 taxi_share 가 최신 구조여야 함 (integration_seed.sql 또는 week4_migration.sql 까지 실행된 DB)
+-- 필요 조건 : 원본 taxi_share 가 최신 구조여야 함 (integration_seed.sql 또는 identity_migration.sql 까지 실행된 DB)
 -- =====================================================================
 
 SET NAMES utf8mb4;
@@ -74,6 +74,7 @@ CREATE TABLE taxi_share_export.anon_member (
     anon_id           CHAR(5)       NOT NULL,                -- 'U0001' 형식 가명
     gender            CHAR(1)       NOT NULL,
     member_type       VARCHAR(5)    NOT NULL,
+    identity          VARCHAR(7)    NOT NULL,                -- 신분 STUDENT/GENERAL (정해진 2개 값)
     is_virtual        TINYINT(1)    NOT NULL,                -- 1 = 시뮬레이터·테스트용 가상 회원
     status            VARCHAR(10)   NOT NULL,
     avg_rating        DECIMAL(3,2)  NOT NULL,
@@ -84,7 +85,7 @@ CREATE TABLE taxi_share_export.anon_member (
 ) ENGINE=InnoDB;
 
 INSERT INTO taxi_share_export.anon_member
-SELECT mp.anon_id, m.gender, m.member_type, m.is_virtual, m.status, m.avg_rating, m.rating_count,
+SELECT mp.anon_id, m.gender, m.member_type, m.identity, m.is_virtual, m.status, m.avg_rating, m.rating_count,
        (m.location_agreed_at IS NOT NULL),
        DATE_FORMAT(m.created_at, '%Y-%m')
   FROM member m
@@ -111,7 +112,8 @@ CREATE TABLE taxi_share_export.anon_request (
     dest_lng_zone     DECIMAL(5,2)  NOT NULL,
     passenger_count   TINYINT       NOT NULL,
     desired_riders    TINYINT       NOT NULL,
-    ride_pref         VARCHAR(5)    NOT NULL,
+    partner_type      VARCHAR(7)    NOT NULL,                -- 동승자 유형 ANY/STUDENT/GENERAL (학생/일반 매칭 조건)
+    ride_pref         VARCHAR(5)    NOT NULL,                -- 탑승 선호 ANY/QUIET/TALK (표출만)
     depart_slot       DATETIME      NOT NULL,                -- 출발 희망 시작 시각 (30분 단위)
     window_min        INT           NOT NULL,                -- 출발 가능 시간 폭 (분)
     max_detour_m      INT           NOT NULL,
@@ -128,7 +130,7 @@ SELECT rq.anon_request_id,
        mp.anon_id,
        ROUND(r.origin_lat, 2), ROUND(r.origin_lng, 2),
        ROUND(r.dest_lat, 2),   ROUND(r.dest_lng, 2),
-       r.passenger_count, r.desired_riders, r.ride_pref,
+       r.passenger_count, r.desired_riders, r.partner_type, r.ride_pref,
        FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(r.depart_from) / 1800) * 1800),
        TIMESTAMPDIFF(MINUTE, r.depart_from, r.depart_until),
        r.max_detour_m, r.est_distance_m, r.est_fare, r.status,

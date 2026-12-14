@@ -25,9 +25,20 @@ public class RideRequest {
     public static final int MIN_DESIRED_RIDERS = 2;
 
     /**
-     * 탑승 선호 유형 : 합승 상대에게 "나는 이렇게 가고 싶어요"를 알려 주는 값.
-     * 매칭 결과 화면에 상대방의 선호 유형을 보여 준다(표출). 매칭 조건(거르기)에는 쓰지 않는다.
-     * DB 의 ride_pref ENUM 값과 이름이 같아야 한다. 값을 추가하려면 여기와 DB ENUM 을 같이 바꿀 것.
+     * 동승자 유형 (= 호출 화면의 "탑승 선호") : "이런 신분의 사람과 타고 싶어요" 를 고르는 값.
+     *  - ANY     : 상관없음 (학생·일반 누구나)
+     *  - STUDENT : 학생하고만
+     *  - GENERAL : 일반인하고만
+     * [매칭 조건] 화면에 보여 주기만 하는 값이 아니라 매칭을 "거르는" 조건이다. 그리고 서로의 조건을 모두 만족해야 한다.
+     *   예) 나(학생)가 STUDENT 를 골랐고 상대(일반)가 ANY 를 골랐다 → 내 조건을 상대가 못 맞추므로 매칭 안 됨
+     *   비교할 신분은 회원 정보(member.identity, {@link Member.Identity})에 있다.
+     * DB 의 partner_type ENUM 값과 이름이 같아야 한다. 값을 추가하려면 여기와 DB ENUM 을 같이 바꿀 것.
+     */
+    /**
+     * 탑승 선호 유형 (성향) : 합승 상대에게 "나는 이렇게 가고 싶어요"를 알려 주는 값.
+     * 매칭 결과 화면에 동승자의 선호를 보여 준다(표출). 매칭 조건(거르기)에는 쓰지 않는다.
+     * (위의 동승자 유형 PartnerType 은 매칭 조건이고, 이건 보여 주기만 하는 값이라 서로 다르다)
+     * DB 의 ride_pref ENUM 값과 이름이 같아야 한다.
      */
     public enum RidePref {
         ANY("상관없어요"),
@@ -39,6 +50,30 @@ public class RideRequest {
         RidePref(String label) { this.label = label; }
 
         public String getLabel() { return label; }
+    }
+
+    public enum PartnerType {
+        ANY("상관없음"),
+        STUDENT("학생"),
+        GENERAL("일반");
+
+        private final String label;   // 화면에 보여 줄 문구
+
+        PartnerType(String label) { this.label = label; }
+
+        public String getLabel() { return label; }
+
+        /**
+         * 이 조건을 고른 사람이 신분이 identity 인 상대와 탈 수 있는지.
+         * 예) STUDENT.accepts(GENERAL) == false,  ANY.accepts(무엇이든) == true
+         */
+        public boolean accepts(Member.Identity identity) {
+            if (this == ANY) {
+                return true;
+            }
+            // 신분을 모르면(null) 조건을 만족한다고 볼 수 없다 → 안전하게 거절
+            return identity != null && this.name().equals(identity.name());
+        }
     }
 
     private long requestId;
@@ -60,7 +95,8 @@ public class RideRequest {
     //   기본값 4 = 좌석이 허락하는 만큼 (이 컬럼이 생기기 전과 똑같이 동작)
     private int desiredRiders = TAXI_SEATS;
 
-    private RidePref ridePref = RidePref.ANY;   // 탑승 선호 유형 (기본: 상관없어요)
+    private PartnerType partnerType = PartnerType.ANY;   // 동승자 유형 (기본: 상관없음) = 매칭 조건
+    private RidePref ridePref = RidePref.ANY;            // 탑승 선호 유형 (기본: 상관없어요) = 표출만
 
     private LocalDateTime departFrom;   // 가장 이른 출발 시각
     private LocalDateTime departUntil;  // 가장 늦은 출발 시각
@@ -94,6 +130,8 @@ public class RideRequest {
     public void setPassengerCount(int passengerCount) { this.passengerCount = passengerCount; }
     public int getDesiredRiders() { return desiredRiders; }
     public void setDesiredRiders(int desiredRiders) { this.desiredRiders = desiredRiders; }
+    public PartnerType getPartnerType() { return partnerType; }
+    public void setPartnerType(PartnerType partnerType) { this.partnerType = partnerType; }
     public RidePref getRidePref() { return ridePref; }
     public void setRidePref(RidePref ridePref) { this.ridePref = ridePref; }
     public LocalDateTime getDepartFrom() { return departFrom; }
@@ -114,6 +152,6 @@ public class RideRequest {
     @Override
     public String toString() {
         return "RideRequest{id=" + requestId + ", member=" + memberId + ", " + originName + " -> " + destName
-                + ", " + passengerCount + "명(희망 " + desiredRiders + "인), " + ridePref + ", " + departFrom + "~" + departUntil + ", status=" + status + "}";
+                + ", " + passengerCount + "명(희망 " + desiredRiders + "인), " + partnerType + ", " + ridePref + ", " + departFrom + "~" + departUntil + ", status=" + status + "}";
     }
 }

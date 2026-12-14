@@ -25,13 +25,31 @@ public class Member {
         public String getLabel() { return label; }
     }
 
+    /**
+     * 신분: 학생 / 일반  (DB 의 identity 컬럼과 이름이 같아야 한다)
+     *  - 회원가입 화면에서 본인이 고른다. (이메일 인증을 빼서 학생 확인 절차는 없다 = 자기 신고 방식)
+     *  - 합승 요청의 동승자 유형({@link RideRequest.PartnerType})과 비교해서 매칭을 거른다.
+     *  - 위의 회원 유형(Type: 일반/관리자)은 "권한" 이고, 이건 "신분" 이라 서로 다른 값이다.
+     */
+    public enum Identity {
+        STUDENT("학생"), GENERAL("일반");
+
+        private final String label;
+
+        Identity(String label) { this.label = label; }
+
+        public String getLabel() { return label; }
+    }
+
     private long memberId;
     private String email;
     private String passwordHash;      // 비밀번호 "해시값" (원문 아님!)
     private String nickname;
     private String gender;            // "M" 또는 "F"
     private Type memberType = Type.USER;   // 회원 유형 (기본은 일반 회원)
+    private Identity identity = Identity.GENERAL;   // 신분 (기본은 일반)
     private LocalDateTime locationAgreedAt;   // 위치정보 동의 시각 (null이면 미동의)
+    private String rideStyle;         // 나의 동승 스타일 (자유 입력, 최대 100자, 없으면 null)
     private boolean virtual;          // 시뮬레이터용 가상 사용자 여부
     private double avgRating;
     private int ratingCount;
@@ -51,10 +69,15 @@ public class Member {
     public Type getMemberType() { return memberType; }
     public void setMemberType(Type memberType) { this.memberType = memberType; }
 
+    public Identity getIdentity() { return identity; }
+    public void setIdentity(Identity identity) { this.identity = identity; }
+
     /** 관리자 여부. 화면에서 if (me.isAdmin()) { 관리자 메뉴 보이기 } 처럼 쓰면 된다. */
     public boolean isAdmin() { return memberType == Type.ADMIN; }
     public LocalDateTime getLocationAgreedAt() { return locationAgreedAt; }
     public void setLocationAgreedAt(LocalDateTime locationAgreedAt) { this.locationAgreedAt = locationAgreedAt; }
+    public String getRideStyle() { return rideStyle; }
+    public void setRideStyle(String rideStyle) { this.rideStyle = rideStyle; }
     public boolean isVirtual() { return virtual; }
     public void setVirtual(boolean virtual) { this.virtual = virtual; }
     public double getAvgRating() { return avgRating; }
@@ -69,6 +92,6 @@ public class Member {
     @Override
     public String toString() {
         return "Member{id=" + memberId + ", email=" + email + ", nickname=" + nickname
-                + ", type=" + memberType + ", avgRating=" + avgRating + ", status=" + status + "}";
+                + ", type=" + memberType + ", identity=" + identity + ", avgRating=" + avgRating + ", status=" + status + "}";
     }
 }
